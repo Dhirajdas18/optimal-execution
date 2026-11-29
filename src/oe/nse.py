@@ -26,10 +26,11 @@ def _dir() -> Path:
 
 
 def load_panel(lake: Path | None = None) -> pd.DataFrame:
-    """Daily prices with split-adjusted open, VWAP and close, plus σ_d and ADV from the prior 21 days."""
+    """Daily prices with split-adjusted open, VWAP and close, plus σ_d and ADV from the prior
+    21 days."""
     lake = lake or _dir()
-    p = pd.read_parquet(lake / "panel.parquet", columns=["date", "symbol", "open", "close", "adj_open",
-                                                         "adj_close", "turnover", "volume"])
+    cols = ["date", "symbol", "open", "close", "adj_open", "adj_close", "turnover", "volume"]
+    p = pd.read_parquet(lake / "panel.parquet", columns=cols)
     p = p[p["date"] <= LAKE_END].sort_values(["symbol", "date"]).reset_index(drop=True)
     return add_fields(p)
 
@@ -63,7 +64,8 @@ def timing(fl: pd.DataFrame, p: pd.DataFrame) -> pd.DataFrame:
     """Cost (bp, + = worse) of each fill at the trade day's open, VWAP and close against the signal
     day's close, all split-adjusted."""
     px = p.set_index(["date", "symbol"])
-    sig = px["adj_close"].reindex(list(zip(fl["signal_date"], fl["symbol"], strict=True))).to_numpy()
+    keys = list(zip(fl["signal_date"], fl["symbol"], strict=True))
+    sig = px["adj_close"].reindex(keys).to_numpy()
     day = px.reindex(list(zip(fl["trade_date"], fl["symbol"], strict=True)))
     out = fl.copy()
     for f in FILLS:
@@ -131,7 +133,8 @@ def simulate(picks: pd.DataFrame, p: pd.DataFrame, fill: str, capital: float,
 
 
 def perf(nav: pd.Series) -> dict:
-    """CAGR by calendar time, annualised volatility, Sharpe (CAGR − RF)/vol, as the reference model."""
+    """CAGR by calendar time, annualised volatility, Sharpe (CAGR − RF)/vol, as the reference
+    model."""
     r = nav.pct_change().dropna()
     yrs = (nav.index[-1] - nav.index[0]).days / 365.25
     cagr = (nav.iloc[-1] / nav.iloc[0]) ** (1 / yrs) - 1
