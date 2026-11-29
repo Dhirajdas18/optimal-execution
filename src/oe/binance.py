@@ -130,7 +130,7 @@ def _stream_batch(kind: str, b):
     return pa.table({"ts": b["time"], "price": b["price"], "qty": b["qty"], "sign": sign})
 
 
-def _stream_parquet(kind: str, zpath: Path, tmp: Path) -> None:
+def _stream_parquet(kind: str, zpath: Path, tmp: Path, block_size: int = 64 << 20) -> None:
     """Convert a big daily csv inside the zip to parquet batch by batch (a busy day's quotes are
     several GB as text); sorted as before, re-sorting only if the file is out of order."""
     import pyarrow.csv as pcsv
@@ -138,27 +138,29 @@ def _stream_parquet(kind: str, zpath: Path, tmp: Path) -> None:
 
     cols, keys = STREAM_KINDS[kind]
     writer, last, ordered = None, None, True
-    with zipfile.ZipFile(zpath) as z, z.open(z.namelist()[0]) as f:
-        reader = pcsv.open_csv(f, read_options=pcsv.ReadOptions(block_size=64 << 20),
-                               convert_options=pcsv.ConvertOptions(include_columns=cols))
-        for batch in reader:
-            t = _stream_batch(kind, batch)
-            if t.num_rows == 0:
-                continue
-            k = np.column_stack([t[c].to_numpy() for c in keys])  # sort keys, row by row
-            if last is not None:
-                k = np.vstack([last, k])
-            d = np.diff(k, axis=0)
-            # in order when the first key rises, or stays equal while the next one doesn't fall
-            bad = d[:, 0] < 0
-            if d.shape[1] > 1:
-                bad |= (d[:, 0] == 0) & (d[:, 1] < 0)
-            ordered = ordered and not bad.any()
-            last = k[-1:]
-            writer = writer or pq.ParquetWriter(tmp, t.schema)
-            writer.write_table(t)
-    if writer is not None:
-        writer.close()
+    try:
+        with zipfile.ZipFile(zpath) as z, z.open(z.namelist()[0]) as f:
+            reader = pcsv.open_csv(f, read_options=pcsv.ReadOptions(block_size=block_size),
+                                   convert_options=pcsv.ConvertOptions(include_columns=cols))
+            for batch in reader:
+                t = _stream_batch(kind, batch)
+                if t.num_rows == 0:
+                    continue
+                k = np.column_stack([t[c].to_numpy() for c in keys])  # sort keys, row by row
+                if last is not None:
+                    k = np.vstack([last, k])
+                d = np.diff(k, axis=0)
+                # in order when the first key rises, or stays equal while the next doesn't fall
+                bad = d[:, 0] < 0
+                if d.shape[1] > 1:
+                    bad |= (d[:, 0] == 0) & (d[:, 1] < 0)
+                ordered = ordered and not bad.any()
+                last = k[-1:]
+                writer = writer or pq.ParquetWriter(tmp, t.schema)
+                writer.write_table(t)
+    finally:
+        if writer is not None:
+            writer.close()
     if not ordered:
         # ties and rare out-of-order rows: sort exactly as the in-memory parser did
         df = pd.read_parquet(tmp).sort_values(keys, kind="stable").reset_index(drop=True)

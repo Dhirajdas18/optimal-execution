@@ -85,3 +85,11 @@ def test_kyle_windows_stop_at_the_last_full_window_with_a_mid_after_it():
     f, dm = impact.kyle_windows(mid_ts, np.array([100.0, 101.0]), np.array([10]), np.array([1.0]),
                                 day_notional=1.0, w_ms=1000, start=0, end=1000)
     assert len(f) == 1 and dm[0] == pytest.approx(100.0)
+
+
+def test_profiles_skip_a_missing_spread_instead_of_blanking_the_day():
+    ts = np.arange(0, 86_400_000, 600_000)  # a quote every 10 minutes
+    sp = np.full(len(ts), 2.0)
+    sp[3] = np.nan
+    p = impact.profiles(ts, sp, np.array([0]), np.array([1.0]), day_start=0)
+    assert p["spread_bp"].notna().all() and np.allclose(p["spread_bp"], 2.0)

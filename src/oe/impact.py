@@ -100,15 +100,20 @@ def profiles(quote_ts, spread_bp, trade_ts, notional, day_start: int,
     # quote k+1 (the last until midnight); two arrays of the quote count, no merge with the edges
     s = np.clip(np.asarray(quote_ts) - day_start, 0, DAY_MS).astype(float)
     sp = np.asarray(spread_bp, float)
-    cum = np.diff(s, append=float(DAY_MS))
-    cum *= sp
-    np.cumsum(cum, out=cum)
+    ok = np.isfinite(sp)  # a quote with a missing spread counts as uncovered time (as before)
+    sp = np.where(ok, sp, 0.0)
     j = np.searchsorted(s, edges, side="right") - 1  # last quote at or before each edge
     jj = np.clip(j, 0, None)
-    before = np.where(jj > 0, cum[np.clip(jj - 1, 0, None)], 0.0)
-    area = np.where(j >= 0, before + sp[jj] * (edges - s[jj]), 0.0)
-    x = np.diff(area)
-    w = np.diff(np.clip(edges - (s[0] if len(s) else DAY_MS), 0, None))  # time covered by quotes
+
+    def integral(v):  # ∫ v over time, evaluated at the edges (v constant until the next quote)
+        cum = np.diff(s, append=float(DAY_MS))
+        cum *= v
+        np.cumsum(cum, out=cum)
+        before = np.where(jj > 0, cum[np.clip(jj - 1, 0, None)], 0.0)
+        return np.where(j >= 0, before + v[jj] * (edges - s[jj]), 0.0)
+
+    x = np.diff(integral(sp))
+    w = np.diff(integral(ok.astype(float)))  # time covered by quotes with a spread
     tb = (np.asarray(trade_ts) - day_start) // bucket_ms
     tok = (tb >= 0) & (tb < n)
     v = np.bincount(tb[tok], weights=np.asarray(notional, float)[tok], minlength=n)

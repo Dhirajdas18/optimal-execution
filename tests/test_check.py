@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from oe import binance, reports
 
@@ -35,6 +36,8 @@ def test_frozen_params_ignore_check_days(monkeypatch):
         called.append(d)
         return real(sym, d)
 
+    if not (reports.days.derived() / "days" / "BTCUSDT").exists():
+        pytest.skip("needs the reduced fit days on disk")
     monkeypatch.setattr(reports.days, "reduce_day", spy)
-    reports.frozen_params("BTCUSDT") if (reports.days.derived() / "days").exists() else None
+    reports.frozen_params("BTCUSDT")
     assert not set(called) & set(binance.check_days())

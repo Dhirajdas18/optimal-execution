@@ -101,3 +101,20 @@ def test_book_depth_rejects_unexpected_bands(fake_net, monkeypatch):
     monkeypatch.setattr(binance.pd, "read_csv", lambda *a, **k: bad)
     with pt.raises(ValueError):
         binance._parse("bookDepth", _zip("x.csv", "x"))
+
+
+def test_stream_conversion_is_sorted_across_small_batches(tmp_path):
+    import pandas as pd
+
+    rows = ["update_id,best_bid_price,best_bid_qty,best_ask_price,best_ask_qty,"
+            "transaction_time,event_time"]
+    # equal times with a falling update id at what will be a batch boundary, then later times
+    for i, (uid, ts) in enumerate([(5, 1000), (4, 1000), (6, 1000), (7, 1500), (8, 1400)] * 40):
+        rows.append(f"{uid + 10 * i},10.0,1,10.1,2,{ts + i * 1000},{ts}")
+    rows.append("3,10.0,1,10.1,2,1000,1000")  # out of order at the very end
+    z = tmp_path / "q.zip"
+    z.write_bytes(_zip("x.csv", "\n".join(rows) + "\n"))
+    binance._stream_parquet("bookTicker", z, tmp_path / "out.parquet", block_size=256)
+    got = pd.read_parquet(tmp_path / "out.parquet")
+    want = binance._parse("bookTicker", z.read_bytes())
+    assert got.reset_index(drop=True).equals(want.reset_index(drop=True))
