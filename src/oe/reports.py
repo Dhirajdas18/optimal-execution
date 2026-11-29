@@ -23,17 +23,19 @@ def _nulls(x):
     return x
 
 
-def _kyle_day(sym: str, day, w_s: int, notional: float) -> tuple[np.ndarray, np.ndarray]:
+def _kyle_day(sym: str, day, w_s: int) -> tuple[np.ndarray, np.ndarray]:
+    """Net flow (USDT) and mid move (bp) per window. The per-second table has no mid at midnight,
+    so the windows stop at the last second with a mid (23:59:59)."""
     s = days.load_seconds(sym, day)
     start = days.day_start(day)
     flow = (s["buy_notional"] - s["sell_notional"]).to_numpy()
     return impact.kyle_windows(s["t"].to_numpy(), s["mid"].to_numpy(), s["t"].to_numpy(), flow,
-                               notional, w_s * 1000, start, start + impact.DAY_MS)
+                               1.0, w_s * 1000, start, start + impact.DAY_MS - 1000)
 
 
 def _day_vol_bp(sym: str, day) -> float:
     """The day's volatility (bp per day) from 1 s mid returns (the same day: a measurement, not a
-    forecast)."""
+    forecast). On a wide-spread contract the bid-ask bounce of the mid inflates it a little."""
     m = days.load_seconds(sym, day)["mid"].to_numpy()
     return float(np.nanstd(np.diff(np.log(m))) * np.sqrt(86_400) * 1e4)
 
@@ -44,7 +46,8 @@ def _r2(f, dm, lam):
 
 def impact_report(out: Path) -> dict:
     """Kyle's λ by window, the response after the largest aggressor orders and its decay, intraday
-    volume and spread profiles, book depth; each fitted on 3 day-blocks and scored on the 4th."""
+    volume and spread profiles, book depth. Printed fits use all days; every held-out score fits on
+    3 day-blocks and scores the 4th."""
     sample = binance.sample_days()
     rows = days.reduce_all(sample)
     have = {(r["symbol"], r["day"]): r for r in rows if r}
@@ -56,27 +59,35 @@ def impact_report(out: Path) -> dict:
         info = {d: have[(sym, d.isoformat())] for d in dl}
         blocks = impact.day_blocks(dl, 4)
         vol = {d: _day_vol_bp(sym, d) for d in dl}
+        notional = {d: info[d]["day_notional"] for d in dl}
+
+        def adv(dd, notional=notional):
+            return float(np.median([notional[d] for d in dd]))
+
         kyle = {}
         for w in WINDOWS_S:
-            per = {d: _kyle_day(sym, d, w, info[d]["day_notional"]) for d in dl}
+            per = {d: _kyle_day(sym, d, w) for d in dl}
             out_w = {}
-            # raw: dm = λ·F; scaled: dm = k·σ_day·F (σ in bp/day, F a share of the day)
+            # flow as a share of the median day's value over the FIT days (no same-day total);
+            # raw: dm = λ·F; scaled: dm = k·σ_day·F (σ the same day's, in bp per day)
             for name, scale in (("raw", lambda d: 1.0), ("scaled", vol.__getitem__)):
-                f = np.concatenate([per[d][0] * scale(d) for d in dl])
-                dm = np.concatenate([per[d][1] for d in dl])
-                fit = impact.fit_kyle(f, dm)
+                def stack(dd, n, scale=scale, per=per):
+                    return (np.concatenate([per[d][0] * scale(d) / n for d in dd]),
+                            np.concatenate([per[d][1] for d in dd]))
+                fit = impact.fit_kyle(*stack(dl, adv(dl)))
                 oos = []
                 for fd, td in blocks:
-                    ff = np.concatenate([per[d][0] * scale(d) for d in fd])
-                    fm = np.concatenate([per[d][1] for d in fd])
-                    tf = np.concatenate([per[d][0] * scale(d) for d in td])
-                    tm = np.concatenate([per[d][1] for d in td])
-                    oos.append(_r2(tf, tm, impact.fit_kyle(ff, fm)["lambda"]))
+                    lam = impact.fit_kyle(*stack(fd, adv(fd)))["lambda"]
+                    oos.append(_r2(*stack(td, adv(fd)), lam))
                 out_w[name] = {**fit, "r2_heldout": oos}
             out_w["raw"]["bp_per_1pct"] = out_w["raw"]["lambda"] * 0.01
             kyle[w] = out_w
-        lam60 = np.array([np.sum(per_f * per_m) / np.sum(per_f * per_f) for per_f, per_m in
-                          (_kyle_day(sym, d, 60, info[d]["day_notional"]) for d in dl)])
+        lam60 = []
+        for d in dl:
+            per_f, per_m = _kyle_day(sym, d, 60)
+            per_f = per_f / adv(dl)
+            lam60.append(np.sum(per_f * per_m) / np.sum(per_f * per_f))
+        lam60 = np.array(lam60)
         vols = np.array([vol[d] for d in dl])
         # response after the largest orders, pooled as sums / counts
         def resp(dd, info=info):
@@ -94,18 +105,18 @@ def impact_report(out: Path) -> dict:
             pred = p["Rinf"] + (p["R0"] - p["Rinf"]) * np.exp(-(taus[k1] - 1) / p["T"])
             dec_err.append(float(np.mean(np.abs(resp(td)[k1] - pred))))
             base_err.append(float(np.mean(np.abs(resp(td)[k1] - resp(fd)[k1].mean()))))
-        vol = np.array([info[d]["vol_share"] for d in dl])
+        share = np.array([info[d]["vol_share"] for d in dl])
         spr = np.array([info[d]["spread_bp"] for d in dl])
-        prof_corr = [float(np.corrcoef(vol[[dl.index(d) for d in td]].mean(0),
-                                       vol[[dl.index(d) for d in fd]].mean(0))[0, 1])
+        prof_corr = [float(np.corrcoef(share[[dl.index(d) for d in td]].mean(0),
+                                       share[[dl.index(d) for d in fd]].mean(0))[0, 1])
                      for fd, td in blocks]
-        prof_err = [float(np.mean(np.abs(vol[[dl.index(d) for d in td]].mean(0)
-                                         / vol[[dl.index(d) for d in fd]].mean(0) - 1)))
+        prof_err = [float(np.mean(np.abs(share[[dl.index(d) for d in td]].mean(0)
+                                         / share[[dl.index(d) for d in fd]].mean(0) - 1)))
                     for fd, td in blocks]
         dep = [info[d]["depth"] for d in dl]
-        notional = np.array([info[d]["day_notional"] for d in dl])
+        day_value = np.array([info[d]["day_notional"] for d in dl])
         res[sym] = {
-            "days": len(dl), "day_notional_median": float(np.median(notional)),
+            "days": len(dl), "day_notional_median": float(np.median(day_value)),
             "big_min_notional_median": float(np.median([info[d]["big_min_notional"] for d in dl])),
             "kyle": {str(k): v for k, v in kyle.items()}, "taus": taus.tolist(),
             "lam60_vol_corr": float(np.corrcoef(lam60, vols)[0, 1]),
@@ -113,7 +124,7 @@ def impact_report(out: Path) -> dict:
             "lam60_scaled_cv": float((lam60 / vols).std() / (lam60 / vols).mean()),
             "vol_bp_median": float(np.median(vols)),
             "response": r_all.tolist(), "decay": dec, "decay_err": dec_err,
-            "decay_base_err": base_err, "vol_share": vol.mean(0).tolist(),
+            "decay_base_err": base_err, "vol_share": share.mean(0).tolist(),
             "spread_bp": np.nanmean(spr, 0).tolist(), "profile_corr": prof_corr,
             "profile_err": prof_err,
             "depth_1pct": float(np.median([x["notional_1pct"] for x in dep])),
@@ -127,7 +138,7 @@ def impact_report(out: Path) -> dict:
             return (f"{v:.{digits}f} (R² in {x['r2']:.2f}, held-out blocks "
                     f"{min(x['r2_heldout']):.2f} to {max(x['r2_heldout']):.2f})")
 
-        pr[f"{sym} λ raw (bp per 1% of the day's notional)"] = ", ".join(
+        pr[f"{sym} λ raw (bp per 1% of a median day's value)"] = ", ".join(
             f"{w}s {fmt(kyle[w]['raw'], 2)}" for w in WINDOWS_S)
         pr[f"{sym} volatility-scaled k (move = k·σ_day·share)"] = ", ".join(
             f"{w}s {fmt(kyle[w]['scaled'], 3)}" for w in WINDOWS_S)
