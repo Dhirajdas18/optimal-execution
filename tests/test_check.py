@@ -1,0 +1,40 @@
+import json
+
+import numpy as np
+
+from oe import binance, reports
+
+
+def test_check_days_ten_a_month_in_the_check_zone():
+    d = binance.check_days()
+    assert len(d) == 30 and all(binance.CHECK[0] <= x <= binance.CHECK[1] for x in d)
+    assert [sum(x.month == m for x in d) for m in (1, 2, 3)] == [10, 10, 10]
+    assert not set(d) & set(binance.sample_days())
+
+
+def test_bootstrap_p_on_known_cases():
+    rng = np.random.default_rng(0)
+    assert reports.block_bootstrap_p(np.full(30, 1.0) + rng.normal(0, 0.1, 30)) < 0.001
+    p = reports.block_bootstrap_p(rng.normal(0, 1, 300))
+    assert 0.2 < p < 0.8
+
+
+def test_check_refuses_a_second_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(reports, "RUNS", tmp_path)
+    (tmp_path / "check.json").write_text(json.dumps({"ran": "2026-11-30T00:00:00Z",
+                                                     "printed": {"x": "y"}}))
+    out = reports.check_report(tmp_path)
+    assert "already run" in out and out["x"] == "y"
+
+
+def test_frozen_params_ignore_check_days(monkeypatch):
+    called = []
+    real = reports.days.reduce_day
+
+    def spy(sym, d):
+        called.append(d)
+        return real(sym, d)
+
+    monkeypatch.setattr(reports.days, "reduce_day", spy)
+    reports.frozen_params("BTCUSDT") if (reports.days.derived() / "days").exists() else None
+    assert not set(called) & set(binance.check_days())

@@ -126,6 +126,21 @@ def daily_bars(symbol: str, month: str) -> pd.DataFrame:
     return pd.read_parquet(download("klines-1d", symbol, month))
 
 
+SEED_CHECK_DAYS = 20261204
+
+
+def check_days(seed: int = SEED_CHECK_DAYS) -> list[dt.date]:
+    """Ten seeded days a month in the check zone (January to March 2024), used once."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for month in (1, 2, 3):
+        first = dt.date(2024, month, 1)
+        last = min(CHECK[1], dt.date(2024, month + 1, 1) - dt.timedelta(1))
+        all_days = np.array([first + dt.timedelta(i) for i in range((last - first).days + 1)])
+        out += sorted(rng.choice(all_days, size=10, replace=False).tolist())
+    return out
+
+
 def sample_days(seed: int = SEED) -> list[dt.date]:
     """Two seeded days per calendar month of the fit zone (16 days)."""
     rng = np.random.default_rng(seed)

@@ -207,31 +207,39 @@ STARTS_PER_DAY = 6
 SCHED_SEED = 20261203
 
 
+def _fit_params(sym: str, used: list, info: dict, flows: dict) -> dict:
+    """λ (1 s), decay, book density, volume curve, ADV, σ and half-spread from the days `used`."""
+    adv = float(np.median([info[e]["day_notional"] for e in used]))
+    f = np.concatenate([flows[e][0] / adv for e in used])
+    m = np.concatenate([flows[e][1] for e in used])
+    lam = float(np.sum(f * m) / np.sum(f * f))
+    taus = np.array(days.TAUS_S, float)
+    r = (np.sum([info[e]["resp_sum"] for e in used], 0)
+         / np.sum([info[e]["resp_n"] for e in used], 0))
+    k1 = taus >= 1
+    dec = impact.fit_decay(taus[k1] - 1, r[k1])
+    return {"lam": lam, "adv": adv, "g_inf": float(np.clip(dec["Rinf"] / dec["R0"], 0, 1)),
+            "T": dec["T"],
+            "density": float(np.median([info[e]["depth"]["slope_per_pct"] for e in used])) / 100,
+            "curve": np.mean([info[e]["vol_share"] for e in used], 0),
+            # root-mean-square of the days' volatilities: the pooled risk across days
+            "sigma_s": float(np.sqrt(np.mean([_day_vol_bp(sym, e) ** 2 for e in used])))
+            / np.sqrt(86_400),
+            "half_spread": float(np.mean([info[e]["mean_spread_bp"] for e in used])) / 2}
+
+
 def _loo_params(sym: str, dl: list, info: dict) -> dict:
-    """Per order day: λ (1 s), decay, book density, volume curve and ADV from the OTHER days."""
+    """Per order day: the parameters from the OTHER days."""
     flows = {d: _kyle_day(sym, d, 1) for d in dl}
-    out = {}
-    for d in dl:
-        oth = [e for e in dl if e != d]
-        adv = float(np.median([info[e]["day_notional"] for e in oth]))
-        f = np.concatenate([flows[e][0] / adv for e in oth])
-        m = np.concatenate([flows[e][1] for e in oth])
-        lam = float(np.sum(f * m) / np.sum(f * f))
-        taus = np.array(days.TAUS_S, float)
-        r = (np.sum([info[e]["resp_sum"] for e in oth], 0)
-             / np.sum([info[e]["resp_n"] for e in oth], 0))
-        k1 = taus >= 1
-        dec = impact.fit_decay(taus[k1] - 1, r[k1])
-        out[d] = {"lam": lam, "adv": adv, "g_inf": float(np.clip(dec["Rinf"] / dec["R0"], 0, 1)),
-                  "T": dec["T"],
-                  "density": float(np.median([info[e]["depth"]["slope_per_pct"]
-                                              for e in oth])) / 100,
-                  "curve": np.mean([info[e]["vol_share"] for e in oth], 0),
-                  # root-mean-square of the days' volatilities: the pooled risk across days
-                  "sigma_s": float(np.sqrt(np.mean([_day_vol_bp(sym, e) ** 2 for e in oth])))
-                  / np.sqrt(86_400),
-                  "half_spread": float(np.mean([info[e]["mean_spread_bp"] for e in oth])) / 2}
-    return out
+    return {d: _fit_params(sym, [e for e in dl if e != d], info, flows) for d in dl}
+
+
+def frozen_params(sym: str) -> dict:
+    """The parameters from all fit-zone days, frozen for the check."""
+    sample = binance.sample_days()
+    info = {d: days.reduce_day(sym, d) for d in sample}
+    dl = [d for d in sample if info[d]]
+    return _fit_params(sym, dl, info, {d: _kyle_day(sym, d, 1) for d in dl})
 
 
 def _children(sched: str, sec, start: int, n: int, q: float, curve) -> np.ndarray:
@@ -613,5 +621,100 @@ def fitpick_report(out: Path) -> dict:
     return pr
 
 
+RUNS = Path("runs")
+CHECK_SYMBOLS = ("BTCUSDT", "ETHUSDT")
+CHECK_STARTS_SEED = 20261205
+BOOT_SEED = 20261131
+HEADLINE = (0.01, 3600)
+
+
+def block_bootstrap_p(x, block: int = 5, draws: int = 10_000, seed: int = BOOT_SEED) -> float:
+    """One-sided p for mean > 0: share of moving-block resampled means of the centred series that
+    reach the observed mean."""
+    x = np.asarray(x, float)
+    n, rng = len(x), np.random.default_rng(seed)
+    c = x - x.mean()
+    starts = rng.integers(0, n - block + 1, size=(draws, -(-n // block)))
+    idx = (starts[:, :, None] + np.arange(block)).reshape(draws, -1)[:, :n]
+    return float((c[idx].mean(axis=1) >= x.mean()).mean())
+
+
+def check_report(out: Path) -> dict:
+    """The once-only check (runs/preregistration.md). Writes runs/check.json; never runs twice."""
+    import datetime as _dt
+
+    path = RUNS / "check.json"
+    if path.exists():
+        saved = json.loads(path.read_text())
+        return {"already run": f"{saved['ran']} (runs/check.json); not run again",
+                **saved["printed"]}
+    picks = json.loads((DOCS / "fitpick.json").read_text())["picks"]
+    cdays = binance.check_days()
+    rng = np.random.default_rng(CHECK_STARTS_SEED)
+    rows = []
+    for sym in CHECK_SYMBOLS:
+        par = frozen_params(sym)  # from the fit days only
+        reduced = days.reduce_all(cdays, symbols=(sym,))
+        for d, info in zip(cdays, reduced, strict=True):
+            # draws made for every day, so a missing day doesn't shift the others' orders
+            u = rng.random(STARTS_PER_DAY)
+            sides = rng.choice([-1, 1], STARTS_PER_DAY)
+            if info is None:
+                continue
+            sec = days.load_seconds(sym, d).ffill()
+            first = int(np.argmax(np.isfinite(sec["mid"].to_numpy())))
+            starts = (first + u * (86_400 - max(HORIZONS_S) - first)).astype(int)
+            for k, (st, side) in enumerate(zip(starts, sides, strict=True)):
+                for size in SIZES:
+                    q = size * par["adv"]
+                    for h in HORIZONS_S:
+                        pick = picks[f"{sym}|{size}|{h}"]
+                        for name in ("twap", pick):
+                            x = plan_children(name, sec, int(st), h, q, par)
+                            r = execution.run_order(sec, int(side), q, int(st), x, par)
+                            rows.append({"symbol": sym, "day": d.isoformat(), "order": k,
+                                         "size": size, "horizon": h,
+                                         "plan": "twap" if name == "twap" else "pick",
+                                         "pick": pick, **r})
+    df = pd.DataFrame(rows)
+    if df["cost"].isna().any():
+        raise ValueError("an order has no cost (missing mid)")
+    wide = df.pivot_table(index=["symbol", "day", "order", "size", "horizon"], columns="plan",
+                          values="cost").reset_index()
+    wide["gain"] = wide["twap"] - wide["pick"]  # + = the pick was cheaper
+    printed = {"check days": f"{len(cdays)} ({cdays[0]} to {cdays[-1]}), "
+                             f"{df.groupby(['symbol', 'day']).ngroups} symbol-days with quotes"}
+    res = {}
+    for sym in CHECK_SYMBOLS:
+        for size in SIZES:
+            for h in HORIZONS_S:
+                c = wide[(wide["symbol"] == sym) & (wide["size"] == size) & (wide["horizon"] == h)]
+                daily = c.groupby("day")["gain"].mean()
+                p = block_bootstrap_p(daily.to_numpy())
+                key = f"{sym}|{size}|{h}"
+                res[key] = {"pick": picks[key], "twap": float(c["twap"].mean()),
+                            "pick_cost": float(c["pick"].mean()), "gain": float(c["gain"].mean()),
+                            "gain_se": float(daily.std(ddof=1) / np.sqrt(len(daily))), "p": p,
+                            "orders": len(c), "days": len(daily)}
+        hs, hh = HEADLINE
+        r = res[f"{sym}|{hs}|{hh}"]
+        verdict = "PASS" if r["gain"] > 0 and r["p"] < 0.05 else "FAIL"
+        res[f"{sym}|verdict"] = verdict
+        printed[f"{sym} headline (1% in 60 min)"] = (
+            f"{r['pick']} {r['pick_cost']:.2f} bp vs TWAP {r['twap']:.2f}; gain {r['gain']:+.2f} ± "
+            f"{r['gain_se']:.2f} bp (daily SE), p {r['p']:.3f} → {verdict}")
+        for size in SIZES:
+            printed[f"{sym} {size:.1%} (gain over TWAP, bp, p)"] = ", ".join(
+                f"{h // 60} min {res[f'{sym}|{size}|{h}']['pick']} "
+                f"{res[f'{sym}|{size}|{h}']['gain']:+.2f} (p {res[f'{sym}|{size}|{h}']['p']:.2f})"
+                for h in HORIZONS_S)
+    ran = _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    RUNS.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(_nulls({"ran": ran, "results": res, "printed": printed}), indent=1))
+    (DOCS / "check.json").write_text(json.dumps(_nulls({"ran": ran, "results": res})))
+    return {"ran": ran, **printed}
+
+
 REPORTS: dict = {"impact": impact_report, "schedules": schedules_report,
-                 "ac": ac_report, "ow": ow_report, "fitpick": fitpick_report}
+                 "ac": ac_report, "ow": ow_report, "fitpick": fitpick_report,
+                 "check": check_report}
