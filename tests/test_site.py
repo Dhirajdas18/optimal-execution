@@ -31,3 +31,9 @@ def test_schedules_section_renders_with_valid_json():
     assert 'id="c-schedules"' in html and "96" in html
     blob = re.search(r'id="oe-schedules" type="application/json">(.*?)</script>', html).group(1)
     json.loads(blob)
+
+
+def test_ac_lab_renders_with_its_scripts():
+    html = build_html({})
+    assert 'id="c-ac-traj"' in html and 'id="c-ac-front"' in html and "$50 stock" in html
+    assert "const AC = " in html

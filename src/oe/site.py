@@ -21,6 +21,9 @@ IMPACT = Template((HERE / "impact.html").read_text(encoding="utf-8"))
 IMPACTJS = (HERE / "impact.js").read_text(encoding="utf-8")
 SCHED = Template((HERE / "schedules.html").read_text(encoding="utf-8"))
 SCHEDJS = (HERE / "schedules.js").read_text(encoding="utf-8")
+ACHTML = Template((HERE / "ac.html").read_text(encoding="utf-8"))
+ACJS = (HERE / "ac.js").read_text(encoding="utf-8")
+ACUI = (HERE / "ac-ui.js").read_text(encoding="utf-8")
 REPO = "https://github.com/Dhirajdas18/optimal-execution"
 
 
@@ -52,7 +55,13 @@ def schedules_section(d: dict) -> str:
                             data=json.dumps(m), js=SCHEDJS)
 
 
+def ac_section(d: dict) -> str:
+    return ACHTML.substitute(acjs=ACJS, js=ACUI)
+
+
 SECTIONS = [
+    ("Almgren–Chriss", "The cost-against-risk schedule, solved exactly, in your browser; and how "
+     "it fares on Binance futures ticks. Research only, not investment advice.", ac_section),
     ("Simple schedules", "All at once, evenly over time, by volume, or by a share of volume: what "
      "each costs on Binance futures ticks. Research only, not investment advice.",
      schedules_section),

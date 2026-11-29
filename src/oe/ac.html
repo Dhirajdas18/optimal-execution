@@ -1,0 +1,22 @@
+<h3 id="ac-lab">Almgren–Chriss: choose how urgent to be</h3>
+<p class="note">How to read it: sell X units over T in N steps. Trading fast pays more temporary impact
+(η, for each unit per unit of time) but leaves less time for the price to wander (σ). λ is how much you
+dislike that wander. The model's answer is the curve on the left; the right chart is every λ's expected
+cost against its risk, and the dot is yours. Starts at the paper's own example (Almgren and Chriss 2000,
+Table 1: 1 million shares of a $$50 stock over 5 days). Runs in your browser; nothing is sent.</p>
+<div class="calc"><div class="calc-controls">
+<label>Units to sell X <input id="ac-X" type="number" value="1000000" min="1" step="any" inputmode="decimal"></label>
+<label>Time T <input id="ac-T" type="number" value="5" min="0.001" step="any" inputmode="decimal"></label>
+<label>Steps N <input id="ac-N" type="number" value="5" min="1" max="200" step="1" inputmode="numeric"></label>
+<label>Volatility σ <input id="ac-sigma" type="number" value="0.95" min="0" step="any" inputmode="decimal"></label>
+<label>Temporary impact η <input id="ac-eta" type="number" value="0.0000025" min="0" step="any" inputmode="decimal"></label>
+<label>Permanent impact γ <input id="ac-gamma" type="number" value="0.00000025" min="0" step="any" inputmode="decimal"></label>
+<label>Fixed cost ε <input id="ac-eps" type="number" value="0.0625" min="0" step="any" inputmode="decimal"></label>
+<label>Risk aversion λ <input id="ac-lam" type="number" value="0.000001" min="0" step="any" inputmode="decimal"></label>
+</div><p class="note" id="ac-out" aria-live="polite"></p></div>
+<div class="charts-2">
+<div id="c-ac-traj" class="sim-chart" role="img" aria-label="Holdings over time for the chosen urgency against selling evenly"></div>
+<div id="c-ac-front" class="sim-chart" role="img" aria-label="Expected cost against risk for every risk aversion, with the chosen point"></div>
+</div>
+<script>$acjs</script>
+<script>$js</script>

@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from oe import binance, days, execution, impact, plots
+from oe import ac, binance, days, execution, impact, plots
 
 DOCS = Path("docs/data")
 WINDOWS_S = (1, 10, 60, 300, 3600)
@@ -226,7 +226,9 @@ def _loo_params(sym: str, dl: list, info: dict) -> dict:
                   "T": dec["T"],
                   "density": float(np.median([info[e]["depth"]["slope_per_pct"]
                                               for e in oth])) / 100,
-                  "curve": np.mean([info[e]["vol_share"] for e in oth], 0)}
+                  "curve": np.mean([info[e]["vol_share"] for e in oth], 0),
+                  "sigma_s": float(np.median([_day_vol_bp(sym, e) for e in oth])) / np.sqrt(86_400),
+                  "half_spread": float(np.mean([info[e]["mean_spread_bp"] for e in oth])) / 2}
     return out
 
 
@@ -348,4 +350,96 @@ def _schedule_charts(out: Path, g: pd.DataFrame) -> None:
     plots.save(fig, out, "schedules")
 
 
-REPORTS: dict = {"impact": impact_report, "schedules": schedules_report}
+KAPPA_T = (0.0, 0.5, 1.0, 2.0, 4.0, 8.0)
+
+
+def ac_params(p: dict) -> dict:
+    """Almgren–Chriss inputs in bp and USDT from the simulator's parameters (stated mapping):
+    permanent γ = λ·g∞/ADV; temporary η = λ·(1 − g∞)/(ADV·(1 − e^(−1/T))), the steady push of a
+    constant rate under oe/01's fade; ε the mean half-spread; σ per second; τ = 1 s."""
+    fade = 1 - np.exp(-1 / p["T"]) if p["T"] > 0 else 1.0
+    return {"gamma": p["lam"] * p["g_inf"] / p["adv"],
+            "eta": p["lam"] * (1 - p["g_inf"]) / (p["adv"] * fade),
+            "eps": p["half_spread"], "sigma": p["sigma_s"]}
+
+
+def ac_runs() -> pd.DataFrame:
+    """AC schedules over the urgency grid on the same orders as the schedules report."""
+    sample = binance.sample_days()
+    rng = np.random.default_rng(SCHED_SEED)
+    rows = []
+    for sym in days.SYMBOLS:
+        info = {d: days.reduce_day(sym, d) for d in sample}
+        dl = [d for d in sample if info[d]]
+        par = _loo_params(sym, dl, info)
+        for d in dl:
+            sec = days.load_seconds(sym, d).ffill()
+            first = int(np.argmax(np.isfinite(sec["mid"].to_numpy())))
+            starts = rng.integers(first, 86_400 - max(HORIZONS_S), STARTS_PER_DAY)
+            sides = rng.choice([-1, 1], STARTS_PER_DAY)
+            a = ac_params(par[d])
+            for st, side in zip(starts, sides, strict=True):
+                for size in SIZES:
+                    q = size * par[d]["adv"]
+                    for h in HORIZONS_S:
+                        for kt in KAPPA_T:
+                            x = ac.trajectory(q, float(h), h, kt / h)
+                            child = ac.trades(x)
+                            r = execution.run_order(sec, int(side), q, int(st), child, par[d])
+                            e, v = ac.closed_form(q, float(h), h, max(kt, 1e-6) / h, a["sigma"],
+                                                  a["eps"], a["eta"], a["gamma"])
+                            rows.append({"symbol": sym, "size": size, "horizon": h, "kT": kt,
+                                         **r, "expected": r["book"] + r["impact"],
+                                         "ac_E": e / q, "ac_risk": float(np.sqrt(v)) / q})
+    out = pd.DataFrame(rows)
+    if out["cost"].isna().any():
+        raise ValueError("an order has no cost (missing mid)")
+    return out
+
+
+def ac_report(out: Path) -> dict:
+    """AC schedules (κT 0 = TWAP … 8) on the 288 orders: simulated expected cost and risk against
+    the model's own E/X and √V/X under the stated mapping."""
+    runs = ac_runs()
+    g = runs.groupby(["symbol", "size", "horizon", "kT"]).agg(
+        expected=("expected", "mean"), risk=("drift", "std"), ac_E=("ac_E", "mean"),
+        ac_risk=("ac_risk", "mean"), n=("cost", "size")).reset_index()
+    pr = {"orders": f"{int(g['n'].iloc[0]) * len(days.SYMBOLS)} parent orders, κT in "
+                    f"{', '.join(f'{k:g}' for k in KAPPA_T)} (0 = TWAP)"}
+    for sym in days.SYMBOLS:
+        for h in HORIZONS_S:
+            c = g[(g["symbol"] == sym) & (g["size"] == 0.01) & (g["horizon"] == h)]
+            key = f"{sym} 1% in {h // 60} min: κT → simulated cost/risk | AC cost/risk (bp)"
+            pr[key] = ", ".join(
+                f"{r['kT']:g}: {r['expected']:.2f}/{r['risk']:.1f} | "
+                f"{r['ac_E']:.2f}/{r['ac_risk']:.1f}" for r in c.to_dict("records"))
+    DOCS.mkdir(parents=True, exist_ok=True)
+    (DOCS / "ac.json").write_text(json.dumps(_nulls({"kT": list(KAPPA_T),
+                                                     "rows": g.to_dict("records")})))
+    _ac_chart(out, g)
+    return pr
+
+
+def _ac_chart(out: Path, g: pd.DataFrame) -> None:
+    c = plots.SERIES
+    fig, axes = plt.subplots(1, 3, figsize=(11, 4))
+    for ax, sym in zip(axes, days.SYMBOLS, strict=True):
+        for i, h in enumerate(HORIZONS_S):
+            r = g[(g["symbol"] == sym) & (g["size"] == 0.01) & (g["horizon"] == h)]
+            ax.plot(r["risk"], r["expected"], "o-", color=c[i], lw=2, ms=5,
+                    label=f"{h // 60} min, simulated")
+            ax.plot(r["ac_risk"], r["ac_E"], "--", color=c[i], lw=1.2,
+                    label=f"{h // 60} min, model")
+        ax.set_title(sym, loc="left", fontsize=10)
+        ax.set_xlabel("risk: spread of the market's move (bp)")
+    axes[0].set_ylabel("expected cost of 1% of a day (bp)")
+    axes[1].legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16),
+                   ncol=3)
+    fig.suptitle("Almgren–Chriss frontier: more urgency (left on each line) costs more, risks less",
+                 x=0.01, ha="left")
+    fig.tight_layout()
+    plots.save(fig, out, "ac_frontier")
+
+
+REPORTS: dict = {"impact": impact_report, "schedules": schedules_report,
+                 "ac": ac_report}
