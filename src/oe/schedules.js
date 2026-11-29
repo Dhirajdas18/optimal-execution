@@ -20,7 +20,8 @@
       const parts = [["book", "spread and book"], ["impact", "own impact"], ["drift", "market move"]];
       const r1 = D.schedules.map((k) => rows(k).find((r) => r.horizon === 3600));
       Plotly.react("c-schedules", parts.map(([p, n], i) => ({ type: "bar", orientation: "h", name: n,
-        y: D.schedules.map((k) => names[k]), x: r1.map((r) => r[p]), marker: { color: col()[i] },
+        y: D.schedules.map((k, j) => names[k] + (r1[j].filled < 0.95 ? ` (${Math.round(100 * r1[j].filled)}% done)` : "")),
+        x: r1.map((r) => r[p]), marker: { color: col()[i] },
         hovertemplate: "%{y}: %{x:+.2f} bp<extra>" + n + "</extra>" })),
         base({ title: "bp of the order (1 hour)", zeroline: true }, { autorange: "reversed", automargin: true },
           { barmode: "relative" }), cfg);
