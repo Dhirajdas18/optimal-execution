@@ -31,6 +31,13 @@ def _kyle_day(sym: str, day, w_s: int, notional: float) -> tuple[np.ndarray, np.
                                notional, w_s * 1000, start, start + impact.DAY_MS)
 
 
+def _day_vol_bp(sym: str, day) -> float:
+    """The day's volatility (bp per day) from 1 s mid returns (the same day: a measurement, not a
+    forecast)."""
+    m = days.load_seconds(sym, day)["mid"].to_numpy()
+    return float(np.nanstd(np.diff(np.log(m))) * np.sqrt(86_400) * 1e4)
+
+
 def _r2(f, dm, lam):
     return float(1 - np.sum((dm - lam * f) ** 2) / np.sum((dm - dm.mean()) ** 2))
 
@@ -48,20 +55,29 @@ def impact_report(out: Path) -> dict:
         dl = [d for d in sample if (sym, d.isoformat()) in have]
         info = {d: have[(sym, d.isoformat())] for d in dl}
         blocks = impact.day_blocks(dl, 4)
+        vol = {d: _day_vol_bp(sym, d) for d in dl}
         kyle = {}
         for w in WINDOWS_S:
             per = {d: _kyle_day(sym, d, w, info[d]["day_notional"]) for d in dl}
-            f = np.concatenate([per[d][0] for d in dl])
-            dm = np.concatenate([per[d][1] for d in dl])
-            fit = impact.fit_kyle(f, dm)
-            oos = []
-            for fd, td in blocks:
-                ff = np.concatenate([per[d][0] for d in fd])
-                fm = np.concatenate([per[d][1] for d in fd])
-                tf = np.concatenate([per[d][0] for d in td])
-                tm = np.concatenate([per[d][1] for d in td])
-                oos.append(_r2(tf, tm, impact.fit_kyle(ff, fm)["lambda"]))
-            kyle[w] = {**fit, "bp_per_1pct": fit["lambda"] * 0.01, "r2_heldout": oos}
+            out_w = {}
+            # raw: dm = λ·F; scaled: dm = k·σ_day·F (σ in bp/day, F a share of the day)
+            for name, scale in (("raw", lambda d: 1.0), ("scaled", vol.__getitem__)):
+                f = np.concatenate([per[d][0] * scale(d) for d in dl])
+                dm = np.concatenate([per[d][1] for d in dl])
+                fit = impact.fit_kyle(f, dm)
+                oos = []
+                for fd, td in blocks:
+                    ff = np.concatenate([per[d][0] * scale(d) for d in fd])
+                    fm = np.concatenate([per[d][1] for d in fd])
+                    tf = np.concatenate([per[d][0] * scale(d) for d in td])
+                    tm = np.concatenate([per[d][1] for d in td])
+                    oos.append(_r2(tf, tm, impact.fit_kyle(ff, fm)["lambda"]))
+                out_w[name] = {**fit, "r2_heldout": oos}
+            out_w["raw"]["bp_per_1pct"] = out_w["raw"]["lambda"] * 0.01
+            kyle[w] = out_w
+        lam60 = np.array([np.sum(per_f * per_m) / np.sum(per_f * per_f) for per_f, per_m in
+                          (_kyle_day(sym, d, 60, info[d]["day_notional"]) for d in dl)])
+        vols = np.array([vol[d] for d in dl])
         # response after the largest orders, pooled as sums / counts
         def resp(dd, info=info):
             s = np.sum([info[d]["resp_sum"] for d in dd], axis=0)
@@ -69,13 +85,15 @@ def impact_report(out: Path) -> dict:
             return s / n
         taus = np.array(days.TAUS_S, float)
         r_all = resp(dl)
-        dec = impact.fit_decay(taus, r_all)
+        # the move at τ=0 is mostly quotes stamped a few ms later; the decay is fitted from 1 s
+        k1 = taus >= 1
+        dec = impact.fit_decay(taus[k1] - 1, r_all[k1])
         dec_err, base_err = [], []
         for fd, td in blocks:
-            p = impact.fit_decay(taus, resp(fd))
-            pred = p["Rinf"] + (p["R0"] - p["Rinf"]) * np.exp(-taus / p["T"])
-            dec_err.append(float(np.mean(np.abs(resp(td) - pred))))
-            base_err.append(float(np.mean(np.abs(resp(td) - resp(fd).mean()))))
+            p = impact.fit_decay(taus[k1] - 1, resp(fd)[k1])
+            pred = p["Rinf"] + (p["R0"] - p["Rinf"]) * np.exp(-(taus[k1] - 1) / p["T"])
+            dec_err.append(float(np.mean(np.abs(resp(td)[k1] - pred))))
+            base_err.append(float(np.mean(np.abs(resp(td)[k1] - resp(fd)[k1].mean()))))
         vol = np.array([info[d]["vol_share"] for d in dl])
         spr = np.array([info[d]["spread_bp"] for d in dl])
         prof_corr = [float(np.corrcoef(vol[[dl.index(d) for d in td]].mean(0),
@@ -90,6 +108,10 @@ def impact_report(out: Path) -> dict:
             "days": len(dl), "day_notional_median": float(np.median(notional)),
             "big_min_notional_median": float(np.median([info[d]["big_min_notional"] for d in dl])),
             "kyle": {str(k): v for k, v in kyle.items()}, "taus": taus.tolist(),
+            "lam60_vol_corr": float(np.corrcoef(lam60, vols)[0, 1]),
+            "lam60_cv": float(lam60.std() / lam60.mean()),
+            "lam60_scaled_cv": float((lam60 / vols).std() / (lam60 / vols).mean()),
+            "vol_bp_median": float(np.median(vols)),
             "response": r_all.tolist(), "decay": dec, "decay_err": dec_err,
             "decay_base_err": base_err, "vol_share": vol.mean(0).tolist(),
             "spread_bp": np.nanmean(spr, 0).tolist(), "profile_corr": prof_corr,
@@ -98,16 +120,28 @@ def impact_report(out: Path) -> dict:
             "depth_slope": float(np.median([x["slope_per_pct"] for x in dep])),
             "mean_spread_bp": float(np.mean([info[d]["mean_spread_bp"] for d in dl]))}
         r = res[sym]
-        k60, k3600 = kyle[60], kyle[3600]
-        pr[f"{sym} λ (bp per 1% of the day's notional)"] = ", ".join(
-            f"{w}s {kyle[w]['bp_per_1pct']:.2f} (R² in {kyle[w]['r2']:.2f}, held out "
-            f"{np.mean(kyle[w]['r2_heldout']):.2f})" for w in WINDOWS_S)
-        pr[f"{sym} concave fit (60 s, 3600 s)"] = (f"β {k60['beta']:.2f}, {k3600['beta']:.2f}")
+        k60, k3600 = kyle[60]["scaled"], kyle[3600]["scaled"]
+
+        def fmt(x, digits):
+            v = x["lambda"] * (0.01 if digits == 2 else 1)
+            return (f"{v:.{digits}f} (R² in {x['r2']:.2f}, held-out blocks "
+                    f"{min(x['r2_heldout']):.2f} to {max(x['r2_heldout']):.2f})")
+
+        pr[f"{sym} λ raw (bp per 1% of the day's notional)"] = ", ".join(
+            f"{w}s {fmt(kyle[w]['raw'], 2)}" for w in WINDOWS_S)
+        pr[f"{sym} volatility-scaled k (move = k·σ_day·share)"] = ", ".join(
+            f"{w}s {fmt(kyle[w]['scaled'], 3)}" for w in WINDOWS_S)
+        pr[f"{sym} per-day λ (60 s)"] = (
+            f"corr with the day's volatility {r['lam60_vol_corr']:.2f}; spread across days "
+            f"(sd/mean) {r['lam60_cv']:.2f} raw, {r['lam60_scaled_cv']:.2f} after dividing by "
+            f"volatility; median daily volatility {r['vol_bp_median']:.0f} bp")
+        pr[f"{sym} concave fit, scaled (60 s, 3600 s)"] = (
+            f"β {k60['beta']:.2f}, {k3600['beta']:.2f}")
         pr[f"{sym} response after the largest 1% of orders (bp)"] = (
             ", ".join(f"{int(t)}s {v:+.2f}" for t, v in zip(taus, r_all, strict=True))
             + f"; orders ≥ {r['big_min_notional_median']:,.0f} USDT (median day)")
-        pr[f"{sym} decay fit"] = (
-            f"R0 {dec['R0']:.2f} bp, permanent {dec['Rinf']:.2f} bp, time {dec['T']:.1f} s; "
+        pr[f"{sym} decay fit from 1 s"] = (
+            f"at 1 s {dec['R0']:.2f} bp, permanent {dec['Rinf']:.2f} bp, time {dec['T']:.1f} s; "
             f"held-out miss {np.mean(dec_err):.2f} bp vs flat guess {np.mean(base_err):.2f} bp")
         busiest = int(np.argmax(r["vol_share"]))
         pr[f"{sym} intraday volume"] = (
@@ -130,16 +164,14 @@ def _impact_charts(out: Path, res: dict) -> None:
     fig, ax = plt.subplots(figsize=(8, 4.2))
     for i, (sym, r) in enumerate(res.items()):
         taus = np.array(r["taus"])
-        ax.plot(taus, r["response"], "o", color=c[i], ms=5)
-        d = r["decay"]
-        grid = np.linspace(0, taus.max(), 300)
-        fit = d["Rinf"] + (d["R0"] - d["Rinf"]) * np.exp(-grid / d["T"])
-        ax.plot(grid, fit, color=c[i], lw=2)
-        plots.label_line_end(ax, grid[-1], float(fit[-1]), sym, c[i])
-    ax.axhline(0, color=plots.TEXT, lw=0.8)
+        k1 = taus >= 1
+        r1 = np.array(r["response"])[k1]
+        ax.plot(taus[k1], 100 * r1 / r1[0], "o-", color=c[i], ms=5, lw=2, label=sym)
+    ax.set_ylim(0, 110)
+    ax.legend(fontsize=9, frameon=False, loc="lower left")
     ax.set_xlabel("seconds after the order")
-    ax.set_ylabel("mid move in the order's direction (bp)")
-    ax.set_title("After the largest 1% of orders, the price comes partly back", loc="left")
+    ax.set_ylabel("share of the 1-second move still there (%)")
+    ax.set_title("After the largest 1% of orders, how much of the move stays", loc="left")
     fig.tight_layout()
     plots.save(fig, out, "response")
 

@@ -27,7 +27,7 @@ def impact_section(d: dict) -> str:
         return '<p class="note">The first measurements are being built.</p>'
     m = d["impact"]
     decay = "Fitted decay: " + "; ".join(
-        f"{s} starts at {r['decay']['R0']:.2f} bp, keeps {r['decay']['Rinf']:.2f} bp, "
+        f"{s} {r['decay']['R0']:.2f} bp after 1 s, keeps {r['decay']['Rinf']:.2f} bp, "
         f"fades in about {r['decay']['T']:.0f} s" for s, r in m["stats"].items()) + "."
     data = {"symbols": m["symbols"],
             "stats": {s: {k: r[k] for k in ("taus", "response", "decay", "vol_share", "spread_bp")}

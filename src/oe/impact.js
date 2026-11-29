@@ -14,15 +14,15 @@
     const traces = [];
     D.symbols.forEach((s, i) => {
       const r = D.stats[s], d = r.decay, c = col()[i];
-      const grid = Array.from({ length: 151 }, (_, k) => k * 2);
+      const grid = Array.from({ length: 150 }, (_, k) => 1 + k * 2);  // the fit starts at 1 s
       traces.push({ type: "scatter", mode: "markers", name: s, x: r.taus, y: r.response, legendgroup: s,
         marker: { color: c, size: 8 }, hovertemplate: "%{x} s: %{y:+.2f} bp<extra>" + s + "</extra>" });
       traces.push({ type: "scatter", mode: "lines", name: s + " fit", x: grid, legendgroup: s, showlegend: false,
-        y: grid.map((t) => d.Rinf + (d.R0 - d.Rinf) * Math.exp(-t / d.T)), line: { color: c, width: 2 },
+        y: grid.map((t) => d.Rinf + (d.R0 - d.Rinf) * Math.exp(-(t - 1) / d.T)), line: { color: c, width: 2 },
         hoverinfo: "skip" });
     });
     Plotly.react("c-response", traces, base({ title: "Seconds after the order" },
-      { title: "Mid move in the order's direction (bp)", zeroline: true }), cfg);
+      { title: "Move with the order (bp)", zeroline: true }), cfg);
   }
   function profile() {
     const k = metric.value, x = Array.from({ length: 48 }, (_, i) => i / 2);
