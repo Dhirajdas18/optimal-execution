@@ -746,6 +746,91 @@ def checkview_report(out: Path) -> dict:
     return {"ran": saved["ran"], **saved["printed"], **cells}
 
 
+RISK_STARTS_SEED = 20261207
+RISK_PLAN = "ac8"
+RISK_COST_MARGIN = 1.0  # bp: the cost line reported beside (too noisy to decide with 180 orders)
+
+
+def sd_gap_p(twap, pick, day, block: int = 5, draws: int = 10_000, seed: int = BOOT_SEED) -> float:
+    """One-sided p that the pick's spread of costs is not below TWAP's: share of moving-block
+    (by day) resamples where sd(TWAP) − sd(pick) ≤ 0."""
+    twap, pick, day = (np.asarray(v) for v in (twap, pick, day))
+    days = np.unique(day)
+    idx = [np.flatnonzero(day == d) for d in days]
+    n, rng = len(days), np.random.default_rng(seed)
+    starts = rng.integers(0, n - block + 1, size=(draws, -(-n // block)))
+    sel = (starts[:, :, None] + np.arange(block)).reshape(draws, -1)[:, :n]
+    gaps = np.empty(draws)
+    for i, row in enumerate(sel):
+        o = np.concatenate([idx[k] for k in row])
+        gaps[i] = twap[o].std(ddof=1) - pick[o].std(ddof=1)
+    return float((gaps <= 0).mean())
+
+
+def riskcheck_report(out: Path) -> dict:
+    """The second once-only check (runs/preregistration-risk.md): does front-loading cut risk
+    against TWAP? Extra cost reported beside. Writes runs/riskcheck.json; never runs twice."""
+    import datetime as _dt
+
+    path = RUNS / "riskcheck.json"
+    if path.exists():
+        saved = json.loads(path.read_text())
+        return {"already run": f"{saved['ran']} (runs/riskcheck.json); not run again",
+                **saved["printed"]}
+    rdays = binance.risk_days()
+    rng = np.random.default_rng(RISK_STARTS_SEED)
+    size, h = HEADLINE
+    rows = []
+    for sym in CHECK_SYMBOLS:
+        par = frozen_params(sym)  # from the fit days only
+        reduced = days.reduce_all(rdays, symbols=(sym,))
+        for d, info in zip(rdays, reduced, strict=True):
+            u = rng.random(STARTS_PER_DAY)
+            sides = rng.choice([-1, 1], STARTS_PER_DAY)
+            if info is None:
+                continue
+            sec = days.load_seconds(sym, d).ffill()
+            first = int(np.argmax(np.isfinite(sec["mid"].to_numpy())))
+            starts = (first + u * (86_400 - max(HORIZONS_S) - first)).astype(int)
+            q = size * par["adv"]
+            for k, (st, side) in enumerate(zip(starts, sides, strict=True)):
+                for name in ("twap", RISK_PLAN):
+                    x = plan_children(name, sec, int(st), h, q, par)
+                    r = execution.run_order(sec, int(side), q, int(st), x, par)
+                    rows.append({"symbol": sym, "day": d.isoformat(), "order": k, "plan": name,
+                                 **r})
+    df = pd.DataFrame(rows)
+    if df["cost"].isna().any():
+        raise ValueError("an order has no cost (missing mid)")
+    printed = {"risk days": f"{len(rdays)} ({rdays[0]} to {rdays[-1]}), "
+                            f"{df.groupby(['symbol', 'day']).ngroups} symbol-days with quotes"}
+    res = {}
+    for sym in CHECK_SYMBOLS:
+        w = df[df["symbol"] == sym].pivot_table(index=["day", "order"], columns="plan",
+                                                values="cost").reset_index()
+        sd_t, sd_p = w["twap"].std(ddof=1), w[RISK_PLAN].std(ddof=1)
+        p_risk = sd_gap_p(w["twap"], w[RISK_PLAN], w["day"])
+        extra = (w[RISK_PLAN] - w["twap"]).groupby(w["day"]).mean()
+        p_cost = block_bootstrap_p((RISK_COST_MARGIN - extra).to_numpy())
+        ok = sd_p < sd_t and p_risk < 0.05  # pass or fail on risk; the cost is reported beside
+        res[sym] = {"sd_twap": float(sd_t), "sd_pick": float(sd_p), "p_risk": p_risk,
+                    "extra_cost": float(extra.mean()),
+                    "extra_se": float(extra.std(ddof=1) / np.sqrt(len(extra))), "p_cost": p_cost,
+                    "orders": len(w), "days": int(w["day"].nunique()),
+                    "verdict": "PASS" if ok else "FAIL"}
+        r = res[sym]
+        printed[f"{sym} (1% in 60 min, AC κT=8 vs TWAP)"] = (
+            f"spread of cost {r['sd_pick']:.2f} vs {r['sd_twap']:.2f} bp (p {r['p_risk']:.3f}); "
+            f"→ {r['verdict']}; beside: extra cost {r['extra_cost']:+.2f} ± {r['extra_se']:.2f} bp "
+            f"(p {r['p_cost']:.3f} that it is under 1 bp); {r['orders']} orders on "
+            f"{r['days']} days")
+    ran = _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    path.write_text(json.dumps(_nulls({"ran": ran, "results": res, "printed": printed}), indent=1))
+    (DOCS / "riskcheck.json").write_text(json.dumps(_nulls({"ran": ran, "results": res})))
+    return {"ran": ran, **printed}
+
+
 REPORTS: dict = {"impact": impact_report, "schedules": schedules_report,
                  "ac": ac_report, "ow": ow_report, "fitpick": fitpick_report,
-                 "check": check_report, "checkview": checkview_report}
+                 "check": check_report, "checkview": checkview_report,
+                 "riskcheck": riskcheck_report}

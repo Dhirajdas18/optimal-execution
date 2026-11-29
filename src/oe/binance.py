@@ -229,6 +229,23 @@ def check_days(seed: int = SEED_CHECK_DAYS) -> list[dt.date]:
     return out
 
 
+SEED_RISK_DAYS = 20261206
+
+
+def risk_days(seed: int = SEED_RISK_DAYS) -> list[dt.date]:
+    """Ten seeded days a month from the check zone's days the once-only check did not use."""
+    rng = np.random.default_rng(seed)
+    used = set(check_days())
+    out = []
+    for month in (1, 2, 3):
+        first = dt.date(2024, month, 1)
+        last = min(CHECK[1], dt.date(2024, month + 1, 1) - dt.timedelta(1))
+        month_days = (first + dt.timedelta(i) for i in range((last - first).days + 1))
+        free = np.array([d for d in month_days if d not in used])
+        out += sorted(rng.choice(free, size=10, replace=False).tolist())
+    return out
+
+
 def sample_days(seed: int = SEED) -> list[dt.date]:
     """Two seeded days per calendar month of the fit zone (16 days)."""
     rng = np.random.default_rng(seed)
