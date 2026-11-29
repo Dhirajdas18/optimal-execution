@@ -127,7 +127,7 @@ matches Python in CI. Each order day's own-impact model (finding 2) gives the in
 κT = 8 are priced both in the model's own book and in the simulator (whose book walk uses the
 depth snapshots), on the 288 orders worth 1% of a day.
 
-- **On BTC and ETH the plan is TWAP:** the push fades in about 17 s (BTCUSDT) and 9 s (ETHUSDT) in
+- **On BTC and ETH the plan is TWAP:** the push fades in 17.0 s (BTCUSDT) and 8.8 s (ETHUSDT) in
   finding 1; with each day's fade from the other days, the median ρT is 35.9 and 73.5 even over 10
   minutes and each end block is 2.6% and 1.3% of the order. The model predicts a 0.1% saving; the
   simulator gives 34.77 against TWAP's 34.79 bp (BTCUSDT, 10 minutes).
