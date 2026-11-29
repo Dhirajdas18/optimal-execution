@@ -38,7 +38,7 @@ def plan_children(plan: str, n: int, q: float) -> np.ndarray:
 
 class Session:
     def __init__(self, params: dict[str, dict], minutes: float = 30, horizon_s: int = 600,
-                 sizes=(0.001, 0.01), plans=("twap", "ac8")):
+                 sizes=(0.001, 0.01), plans=("twap", "ac8"), session_no: int = 0):
         self.params = params
         self.total = int(minutes * 60)
         self.h = horizon_s
@@ -54,18 +54,23 @@ class Session:
         self.late = {"books": 0, "trades": 0}
         starts = range(0, self.total - horizon_s + 1, horizon_s)
         self.parents = [{"symbol": s, "size": z, "plan": p, "start": k,
-                         "side": 1 if i % 2 == 0 else -1, "q": z * params[s]["adv"],
+                         # buys and sells alternate within a session and flip between sessions
+                         "side": 1 if (i + session_no) % 2 == 0 else -1, "q": z * params[s]["adv"],
                          "predicted": None, "live": None}
                         for s in params for z in sizes for p in plans
                         for i, k in enumerate(starts)]
 
     # --- the two streams -------------------------------------------------------------------------
     def on_book(self, sym, T, u, bid, bq, ask, aq, recv):
-        if self.t0 is not None and T < self.t0 + 1000 * len(self.rows[sym]):
+        self.recv[(sym, "book")] = recv
+        if bid >= ask:  # crossed or locked: dropped, as the backtest does
+            return
+        # a quote can only change a row already built if it is stamped at or before that row's t
+        built = len(self.rows[sym])
+        if self.t0 is not None and built and T <= self.t0 + 1000 * (built - 1):
             self.late["books"] += 1
         self.books[sym].append((T, u, bid, bq, ask, aq))
         self.book_t[sym].append(T)
-        self.recv[(sym, "book")] = recv
 
     def on_trade(self, sym, T, price, qty, sign, recv):
         if self.t0 is not None and T < self.t0 + 1000 * len(self.rows[sym]):
@@ -118,7 +123,9 @@ class Session:
         if self.t0 is None:
             if any(not self.book_t[s] or self.market_t[s] is None for s in self.params):
                 return
-            self.t0 = (max(self.book_t[s][0] for s in self.params) // 1000 + 1) * 1000
+            # the first whole second after every symbol has a quote and its market stream is live
+            first = max(max(self.book_t[s][0], self.market_t[s]) for s in self.params)
+            self.t0 = (first // 1000 + 1) * 1000
         for sym in self.params:
             hz = self.horizon(sym)
             while (len(self.rows[sym]) < self.total
@@ -172,6 +179,9 @@ def replay(frames: dict, info: dict) -> list[dict]:
     """Every parent priced offline from the recorded stream with the backtest's own row builder."""
     out = []
     for p in info["parents"]:
+        if p["start"] + info["h"] > info["rows"][p["symbol"]]:
+            out.append(None)  # the session ended before this parent finished
+            continue
         q, tr = frames[p["symbol"]]
         sec = days.seconds(q, tr, info["t0"], info["rows"][p["symbol"]])
         par = {k: (np.array(v) if isinstance(v, list) else v)
@@ -185,17 +195,18 @@ def _ms() -> int:
     return int(time.time() * 1000)
 
 
-async def run(params: dict[str, dict], minutes: float, horizon_s: int = 600) -> tuple[Session, str]:
-    """Work the session's paper orders on the live stream for `minutes` (plus a little slack)."""
+async def run(s: Session, minutes: float) -> str:
+    """Work the session's paper orders on the live stream for `minutes` (plus a little slack);
+    returns why it ended. The caller owns `s` and saves it whatever happens."""
     from websockets.asyncio.client import connect
     from websockets.exceptions import ConnectionClosed
 
-    s = Session(params, minutes, horizon_s)
+    params = s.params
     syms = [x.lower() for x in params]
     by_lower = {x.lower(): x for x in params}
     public = PUBLIC.format(streams="/".join(f"{x}@bookTicker" for x in syms))
     market = MARKET.format(streams="/".join(f"{x}@aggTrade/{x}@markPrice@1s" for x in syms))
-    end = time.time() + minutes * 60 + 15
+    end = time.time() + minutes * 60 + 30  # connect, the first whole second, and the last window
     reason = "end"
 
     async def feed(url, handle):
@@ -205,8 +216,8 @@ async def run(params: dict[str, dict], minutes: float, horizon_s: int = 600) -> 
                 async for msg in ws:
                     handle(json.loads(msg)["data"])
             except ConnectionClosed:
-                s.reconnects += 1
-                continue
+                pass
+            s.reconnects += 1  # a clean close ends the loop without raising: count it too
 
     def on_book(d):
         s.on_book(by_lower[d["s"].lower()], d["T"], d["u"], float(d["b"]), float(d["B"]),
@@ -245,7 +256,7 @@ async def run(params: dict[str, dict], minutes: float, horizon_s: int = 600) -> 
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-    return s, reason
+    return reason
 
 
 def save(s: Session, reason: str) -> Path:

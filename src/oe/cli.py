@@ -41,13 +41,16 @@ def live(args) -> int:
     if not 1 <= args.minutes <= 240 or not 10 <= args.horizon <= args.minutes * 60:
         raise SystemExit("--minutes must be 1 to 240 and --horizon 10 s up to the session length")
     params = {s: reports.frozen_params(s) for s in reports.CHECK_SYMBOLS}
+    s = lv.Session(params, args.minutes, args.horizon, session_no=len(reports.live_sessions()))
     print(f"paper only: {', '.join(params)}, {args.minutes:g} min, parents of {args.horizon} s; "
           "Ctrl-C stops early (what was recorded is saved)", flush=True)
+    reason = "stopped by hand"
     try:
-        s, reason = asyncio.run(lv.run(params, args.minutes, args.horizon))
+        reason = asyncio.run(lv.run(s, args.minutes))
     except KeyboardInterrupt:
-        print("stopped by hand: nothing saved")
-        return 1
+        pass
+    except Exception as e:  # save what was recorded whatever went wrong
+        reason = f"error: {e!r}"
     if s.t0 is None:
         print(f"no data received ({reason})")
         return 1

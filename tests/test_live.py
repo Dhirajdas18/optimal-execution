@@ -82,3 +82,25 @@ def test_prediction_uses_only_the_arrival_book():
 def test_no_order_or_account_code():
     src = Path(live.__file__).read_text().lower()
     assert not re.search(r"api[_-]?key|secret|/fapi/v\d/order|listenkey|signature", src)
+
+
+def test_replay_skips_parents_that_never_finished():
+    books, trades = _stream(seconds=70)
+    s = _session(minutes=2.0, horizon_s=30)  # 4 starts, but only ~60 s of stream
+    _feed(s, books, trades)
+    rep = live.replay(s.frames(), s.info())
+    done = [r for r in s.results() if r["live"] is not None]
+    assert len(done) < len(s.results()) and sum(r is not None for r in rep) == len(done)
+
+
+def test_crossed_quotes_are_dropped_as_in_the_backtest():
+    s = _session()
+    s.on_book("XUSDT", T0, 1, 10.0, 1.0, 10.0, 1.0, recv=T0)  # locked
+    s.on_book("XUSDT", T0 + 1, 2, 10.0, 1.0, 10.1, 1.0, recv=T0)
+    assert [b[1] for b in s.books["XUSDT"]] == [2]
+
+
+def test_sides_alternate_between_sessions():
+    a = live.Session({"XUSDT": PAR}, minutes=2, horizon_s=30, session_no=0)
+    b = live.Session({"XUSDT": PAR}, minutes=2, horizon_s=30, session_no=1)
+    assert [p["side"] for p in a.parents] == [-p["side"] for p in b.parents]

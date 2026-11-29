@@ -856,7 +856,7 @@ def live_report(out: Path) -> dict:
                   for s in info["rows"]}
         rep = live.replay(frames, info)
         for p, r in zip(info["results"], rep, strict=True):
-            if p["live"] is None:
+            if p["live"] is None or r is None:
                 continue
             rows.append({"session": path.parent.name, "symbol": p["symbol"], "size": p["size"],
                          "plan": p["plan"], "live": p["live"]["cost"], "replay": r["cost"],
@@ -864,20 +864,26 @@ def live_report(out: Path) -> dict:
                          "reason": info["reason"], "late": info["late"]})
     df = pd.DataFrame(rows)
     df["miss"] = df["live"] - df["predicted"]
+    df["miss_ex_move"] = df["miss"] - df["drift"]  # without the market move, like the prediction
     same = bool((df["live"] - df["replay"]).abs().max() < 1e-9)
     pr = {"sessions": f"{len(paths)} ({', '.join(p.parent.name for p in paths)}); "
                       f"{len(df)} parents priced; live = replay for every parent: {same} "
                       f"(largest gap {(df['live'] - df['replay']).abs().max():.1e} bp)",
-          "endings": ", ".join(f"{p.parent.name} {json.loads(p.read_text())['reason']}"
-                               for p in paths)}
+          "endings": "; ".join(
+              f"{p.parent.name} {i['reason']}, reconnects {i['reconnects']}, late books "
+              f"{i['late']['books']} trades {i['late']['trades']}"
+              for p, i in ((p, json.loads(p.read_text())) for p in paths))}
     g = df.groupby(["symbol", "size", "plan"]).agg(
         n=("live", "size"), realised=("live", "mean"), sd=("live", "std"),
         predicted=("predicted", "mean"), miss=("miss", "mean"),
-        miss_se=("miss", lambda x: x.std(ddof=1) / np.sqrt(len(x)))).reset_index()
+        miss_se=("miss", lambda x: x.std(ddof=1) / np.sqrt(len(x)) if len(x) > 1
+                 else np.nan),
+        miss_ex=("miss_ex_move", "mean")).reset_index()
     for r in g.to_dict("records"):
         pr[f"{r['symbol']} {r['size']:.1%} {r['plan']}"] = (
             f"{r['n']} parents: realised {r['realised']:.2f} bp (spread {r['sd']:.2f}), predicted "
-            f"{r['predicted']:.2f}, realised − predicted {r['miss']:+.2f} ± {r['miss_se']:.2f}")
+            f"{r['predicted']:.2f}, realised − predicted {r['miss']:+.2f} ± {r['miss_se']:.2f} "
+            f"(without the market's move {r['miss_ex']:+.2f})")
     DOCS.mkdir(parents=True, exist_ok=True)
     (DOCS / "live.json").write_text(json.dumps(_nulls({"same": same, "rows": g.to_dict("records"),
                                                        "sessions": len(paths)})))
