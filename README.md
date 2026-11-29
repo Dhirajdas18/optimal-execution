@@ -15,7 +15,7 @@ explore the impact measurements and run the execution schedules with your own se
 ## Features
 
 - [x] What a large order faces: price impact, its decay, intraday volume and book depth
-- [ ] The simple schedules: all at once, TWAP, VWAP, participation of volume
+- [x] The simple schedules: all at once, TWAP, VWAP, participation of volume
 - [ ] Almgren–Chriss from scratch: the cost–risk frontier
 - [ ] Obizhaeva–Wang: a book that refills, and what it changes
 - [ ] Every schedule on real ticks, and a once-only check on unseen days
@@ -59,12 +59,39 @@ times over.
 - **Depth is thin next to a day's trading:** within 1% of the mid sit 103.9M USDT (BTCUSDT), 43.0M
   (ETHUSDT) and 0.4M (TRBUSDT) on a median snapshot, 1.1%, 1.0% and 0.2% of a median day's traded value.
 
+### 2. Taking longer cuts the cost of a big order only a little, and adds a lot of risk
+
+<a href="docs/img/schedules.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/schedules.png"><img src="docs/img/schedules.gif" alt="Mean cost of an order worth 1% of a day's value by schedule and time allowed, per symbol"></picture></a>
+
+288 parent orders (6 seeded starts a day on the 16 days of finding 1, random buy or sell) worth 0.1%,
+1% or 5% of a median day's traded value, each finished within 10 minutes, 1 hour or 4 hours by every
+schedule: all at once, TWAP (evenly over time), VWAP (by the volume curve of the other days), POV
+(5% or 20% of what the market traded in the previous second). One decision a second; each piece pays the
+spread and walks a linear book whose depth comes from the other days; our earlier pieces push the mid by
+the 1-second rate of finding 1 with its measured decay (fitted on the other 15 days); the market's own
+move is kept apart. Cost is against the mid when the order arrived, in bp.
+
+- **All at once is costly for big orders:** 1% of a day sent in one go costs 52.20 bp (BTCUSDT), 61.47
+  (ETHUSDT) and 324.78 (TRBUSDT) walking the book; 0.1% costs 4.91, 5.81 and 33.61.
+- **Spreading it out costs less, but taking longer helps little:** TWAP for 1% of a BTCUSDT day costs
+  33.77 bp over 10 minutes, 29.29 over 1 hour and 21.14 over 4 hours, while the spread of outcomes grows
+  from 8.1 to 24.1 to 57.9 bp. In the model most of the push stays (finding 1), so slowing down can't
+  avoid it; the market's own move becomes the main risk.
+- **VWAP is TWAP here:** 33.80, 29.33 and 20.80 bp for the same orders; within 4 hours the volume curve
+  hardly changes.
+- **POV often doesn't finish:** at 5% of the market it completes 21% of a 1%-of-a-day BTCUSDT order in
+  an hour; its cost covers only what it traded, so it is not compared like for like.
+- **The answer rests on the own-impact rate:** halving or doubling it moves the 1-hour TWAP cost for 1%
+  of a BTCUSDT day from 29.29 to 12.16 or 63.56 bp. The rate measures everyone's flow, so our own push may
+  be smaller, and recorded prices can't show it: no past price reacted to these orders.
+
 ## Quick start
 
 ```bash
 uv sync
 uv run oe report impact   # downloads the sample days into OE_DATA_DIR (default data/binance)
-# topics: impact
+uv run oe report schedules
+# topics: impact, schedules
 uv run python scripts/build_site.py  # site/index.html from docs/data
 uv run pytest
 ```
@@ -77,6 +104,8 @@ uv run pytest
   the mid after a horizon.
 - `src/oe/impact.py`, `days.py`: Kyle's λ over windows (raw and volatility-scaled), the response after
   large orders and its decay fit, intraday profiles, book depth, day blocks; each symbol-day reduced once to a per-second table.
+- `src/oe/execution.py`: one child decision a second: fills at the touch and down a linear book, our own
+  earlier pieces' push with its decay, the market's own move apart; TWAP, VWAP, POV and all at once.
 - `src/oe/reports.py`, `plots.py`, `site.py`: report numbers and charts, chart style, the lab page.
 - Conventions: costs in basis points of the arrival mid; a trade's quote is the last one stamped strictly
   before it; sizes in USDT notional; times are Binance's matching-engine times (UTC).

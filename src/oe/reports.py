@@ -5,8 +5,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 
-from oe import binance, days, impact, plots
+from oe import binance, days, execution, impact, plots
 
 DOCS = Path("docs/data")
 WINDOWS_S = (1, 10, 60, 300, 3600)
@@ -199,4 +200,138 @@ def _impact_charts(out: Path, res: dict) -> None:
     plots.save(fig, out, "profile")
 
 
-REPORTS: dict = {"impact": impact_report}
+SIZES = (0.001, 0.01, 0.05)  # share of the median day's traded value
+HORIZONS_S = (600, 3600, 14_400)
+SCHEDULES = ("once", "twap", "vwap", "pov5", "pov20")
+STARTS_PER_DAY = 6
+SCHED_SEED = 20261203
+
+
+def _loo_params(sym: str, dl: list, info: dict) -> dict:
+    """Per order day: λ (1 s), decay, book density, volume curve and ADV from the OTHER days."""
+    flows = {d: _kyle_day(sym, d, 1) for d in dl}
+    out = {}
+    for d in dl:
+        oth = [e for e in dl if e != d]
+        adv = float(np.median([info[e]["day_notional"] for e in oth]))
+        f = np.concatenate([flows[e][0] / adv for e in oth])
+        m = np.concatenate([flows[e][1] for e in oth])
+        lam = float(np.sum(f * m) / np.sum(f * f))
+        taus = np.array(days.TAUS_S, float)
+        r = (np.sum([info[e]["resp_sum"] for e in oth], 0)
+             / np.sum([info[e]["resp_n"] for e in oth], 0))
+        k1 = taus >= 1
+        dec = impact.fit_decay(taus[k1] - 1, r[k1])
+        out[d] = {"lam": lam, "adv": adv, "g_inf": float(np.clip(dec["Rinf"] / dec["R0"], 0, 1)),
+                  "T": dec["T"],
+                  "density": float(np.median([info[e]["depth"]["slope_per_pct"]
+                                              for e in oth])) / 100,
+                  "curve": np.mean([info[e]["vol_share"] for e in oth], 0)}
+    return out
+
+
+def _children(sched: str, sec, start: int, n: int, q: float, curve) -> np.ndarray:
+    if sched == "once":
+        return execution.schedule_once(n, q)
+    if sched == "twap":
+        return execution.schedule_twap(n, q)
+    if sched == "vwap":
+        t = (sec["t"].to_numpy()[start:start + n] - sec["t"].to_numpy()[0]) // 1000
+        return execution.schedule_vwap(t, q, curve)
+    mv = (sec["buy_notional"] + sec["sell_notional"]).to_numpy()[start:start + n]
+    return execution.schedule_pov(mv, q, 0.05 if sched == "pov5" else 0.20)
+
+
+def schedule_runs(mults=(1.0,)) -> pd.DataFrame:
+    """Every order (symbol, day, start, side) × size × horizon × schedule × λ multiplier."""
+    sample = binance.sample_days()
+    rng = np.random.default_rng(SCHED_SEED)
+    rows = []
+    for sym in days.SYMBOLS:
+        info = {d: days.reduce_day(sym, d) for d in sample}
+        dl = [d for d in sample if info[d]]
+        par = _loo_params(sym, dl, info)
+        for d in dl:
+            sec = days.load_seconds(sym, d).ffill()
+            starts = rng.integers(0, 86_400 - max(HORIZONS_S), STARTS_PER_DAY)
+            sides = rng.choice([-1, 1], STARTS_PER_DAY)
+            for st, side in zip(starts, sides, strict=True):
+                for size in SIZES:
+                    q = size * par[d]["adv"]
+                    for h in HORIZONS_S:
+                        for sched in SCHEDULES:
+                            x = _children(sched, sec, int(st), h, q, par[d]["curve"])
+                            for mult in mults:
+                                r = execution.run_order(sec, int(side), q, int(st), x,
+                                                        {**par[d], "mult": mult})
+                                rows.append({"symbol": sym, "day": d.isoformat(),
+                                             "start": int(st),
+                                             "side": int(side), "size": size, "horizon": h,
+                                             "schedule": sched, "mult": mult, **r})
+    return pd.DataFrame(rows)
+
+
+def schedules_report(out: Path) -> dict:
+    """Cost of the simple schedules on the fit-zone days, with own impact; λ ×0.5 and ×2 beside."""
+    runs = schedule_runs(mults=(0.5, 1.0, 2.0))
+    base = runs[runs["mult"] == 1.0]
+    g = base.groupby(["symbol", "size", "horizon", "schedule"]).agg(
+        cost=("cost", "mean"), sd=("cost", "std"), drift=("drift", "mean"),
+        impact=("impact", "mean"), book=("book", "mean"), filled=("filled", "mean"),
+        n=("cost", "size")).reset_index()
+    sens = runs.groupby(["symbol", "size", "horizon", "schedule", "mult"])["cost"].mean()
+    pr = {"orders": f"{base.groupby(['symbol', 'day', 'start']).ngroups} parent orders "
+                    f"({STARTS_PER_DAY} a day, 16 days, 3 symbols) × {len(SIZES)} sizes × "
+                    f"{len(HORIZONS_S)} horizons × {len(SCHEDULES)} schedules"}
+    for sym in days.SYMBOLS:
+        for size in SIZES:
+            parts = []
+            for h in HORIZONS_S:
+                c = g[(g["symbol"] == sym) & (g["size"] == size) & (g["horizon"] == h)]
+                c = c.set_index("schedule")
+                parts.append(f"{h // 60} min: " + ", ".join(
+                    f"{k} {c.loc[k, 'cost']:.2f}±{c.loc[k, 'sd']:.1f}"
+                    + (f" ({c.loc[k, 'filled']:.0%} filled)" if c.loc[k, "filled"] < 0.999 else "")
+                    for k in SCHEDULES))
+            pr[f"{sym} {size:.1%} of a day, mean±sd bp"] = "; ".join(parts)
+        c = g[(g["symbol"] == sym) & (g["size"] == 0.01) & (g["horizon"] == 3600)].set_index(
+            "schedule")
+        pr[f"{sym} 1%/60 min split (book, own impact, drift) bp"] = ", ".join(
+            f"{k} {c.loc[k, 'book']:.2f}/{c.loc[k, 'impact']:.2f}/{c.loc[k, 'drift']:+.2f}"
+            for k in SCHEDULES)
+        pr[f"{sym} 1%/60 min TWAP with λ ×0.5, ×1, ×2"] = ", ".join(
+            f"{sens.loc[(sym, 0.01, 3600, 'twap', m)]:.2f}" for m in (0.5, 1.0, 2.0)) + " bp"
+    DOCS.mkdir(parents=True, exist_ok=True)
+    (DOCS / "schedules.json").write_text(json.dumps(_nulls(
+        {"symbols": list(days.SYMBOLS), "sizes": list(SIZES), "horizons": list(HORIZONS_S),
+         "schedules": list(SCHEDULES), "rows": g.to_dict("records")})))
+    _schedule_charts(out, g)
+    return pr
+
+
+def _schedule_charts(out: Path, g: pd.DataFrame) -> None:
+    c = plots.SERIES
+    names = {"once": "all at once", "twap": "TWAP", "vwap": "VWAP", "pov5": "POV 5%",
+             "pov20": "POV 20%"}
+    fig, axes = plt.subplots(1, 3, figsize=(11, 4), sharey=False)
+    for ax, sym in zip(axes, days.SYMBOLS, strict=True):
+        for i, k in enumerate(SCHEDULES):
+            r = g[(g["symbol"] == sym) & (g["size"] == 0.01) & (g["schedule"] == k)
+                  & (g["filled"] >= 0.95)]  # an unfinished order's cost isn't comparable
+            ax.errorbar(r["horizon"] / 60 * (1 + 0.04 * (i - 2)), r["cost"], yerr=r["sd"] / 4,
+                        fmt="o-", color=c[i], lw=1.8, ms=5, capsize=0, label=names[k])
+        ax.set_xscale("log")
+        ax.set_xticks([10, 60, 240], ["10 min", "1 h", "4 h"])
+        ax.set_title(sym, loc="left", fontsize=10)
+        ax.axhline(0, color=plots.TEXT, lw=0.6)
+    axes[0].set_ylabel("cost of 1% of a day's value (bp, mean)")
+    axes[1].legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.12),
+                   ncol=5)
+    fig.suptitle("Cost by schedule and horizon (bars: a quarter of one standard deviation; "
+                 "POV shown only where it finished 95%+)",
+                 x=0.01, ha="left")
+    fig.tight_layout()
+    plots.save(fig, out, "schedules")
+
+
+REPORTS: dict = {"impact": impact_report, "schedules": schedules_report}

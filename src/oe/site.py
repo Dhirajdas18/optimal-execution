@@ -19,6 +19,8 @@ HERE = Path(__file__).parent
 PAGE = Template((HERE / "page.html").read_text(encoding="utf-8"))
 IMPACT = Template((HERE / "impact.html").read_text(encoding="utf-8"))
 IMPACTJS = (HERE / "impact.js").read_text(encoding="utf-8")
+SCHED = Template((HERE / "schedules.html").read_text(encoding="utf-8"))
+SCHEDJS = (HERE / "schedules.js").read_text(encoding="utf-8")
 REPO = "https://github.com/Dhirajdas18/optimal-execution"
 
 
@@ -36,7 +38,24 @@ def impact_section(d: dict) -> str:
     return IMPACT.substitute(days=days, decay=decay, data=json.dumps(data), js=IMPACTJS)
 
 
+def schedules_section(d: dict) -> str:
+    if "schedules" not in d:
+        return '<p class="note">The schedules are being built.</p>'
+    m = d["schedules"]
+    symopts = "".join(f'<option value="{x}">{x}</option>' for x in m["symbols"])
+    sizeopts = "".join(
+        f'<option value="{x}"{" selected" if x == 0.01 else ""}>{x:.1%} of a day</option>'
+        for x in m["sizes"])
+    orders = sum(r["n"] for r in m["rows"] if r["schedule"] == "once" and r["horizon"] == 600
+                 and r["size"] == m["sizes"][0])
+    return SCHED.substitute(symopts=symopts, sizeopts=sizeopts, orders=f"{orders:,}",
+                            data=json.dumps(m), js=SCHEDJS)
+
+
 SECTIONS = [
+    ("Simple schedules", "All at once, evenly over time, by volume, or by a share of volume: what "
+     "each costs on Binance futures ticks. Research only, not investment advice.",
+     schedules_section),
     ("What a large order faces", "How far the price moves when you trade, how fast it comes back, "
      "and when the day's volume arrives, on Binance futures ticks. Research only, not investment "
      "advice.",

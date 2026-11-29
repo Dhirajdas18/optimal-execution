@@ -16,3 +16,18 @@ def test_impact_section_has_both_charts_and_valid_json():
     html = build_html({"impact": {"symbols": ["AUSDT"], "stats": {"AUSDT": st}}})
     assert 'id="c-response"' in html and 'id="c-profile"' in html
     json.loads(re.search(r'id="oe-impact" type="application/json">(.*?)</script>', html).group(1))
+
+
+def test_schedules_section_renders_with_valid_json():
+    import json
+    import re
+
+    rows = [{"symbol": "AUSDT", "size": 0.01, "horizon": h, "schedule": k, "cost": 1.0, "sd": 2.0,
+             "book": 0.5, "impact": 0.4, "drift": 0.1, "filled": 1.0, "n": 96}
+            for h in (600, 3600) for k in ("once", "twap")]
+    m = {"symbols": ["AUSDT"], "sizes": [0.01], "horizons": [600, 3600],
+         "schedules": ["once", "twap"], "rows": rows}
+    html = build_html({"schedules": m})
+    assert 'id="c-schedules"' in html and "96" in html
+    blob = re.search(r'id="oe-schedules" type="application/json">(.*?)</script>', html).group(1)
+    json.loads(blob)
