@@ -142,7 +142,7 @@ depth snapshots), on the 288 orders worth 1% of a day.
   34.58 and 34.29 bp of cost against 34.79, 34.29 and 34.21; on TRBUSDT over 10 minutes it costs 109.11
   against 84.16.
 
-### 5. On unseen days no schedule is shown to cost less than TWAP, but front-loading more than halves the risk
+### 5. On unseen days no schedule is shown to cost less than TWAP, but front-loading more than halves the spread of cost
 
 <a href="docs/img/check.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/check.png"><img src="docs/img/check.gif" alt="How much cheaper than TWAP the pre-registered picks were on 30 days of early 2024, by size and time allowed, per symbol, with standard errors"></picture></a>
 
@@ -161,8 +161,9 @@ prices, spreads and top-of-book sizes are real; book depth and our own push are 
   size) and +0.02 bp for ETHUSDT at 5% over 10 minutes (p 0.054); several are negative.
 - **A second pre-registered check, on risk, passes on both:** written after the first failed, on 30
   other unseen days of early 2024 ([pre-registration](runs/preregistration-risk.md)): Almgren–Chriss at
-  κT = 8 against TWAP for 1% of a day over an hour. The spread of realised cost was 15.90 bp against
-  35.90 on BTCUSDT and 15.43 against 43.79 on ETHUSDT (p 0.000 both). Its extra cost, reported beside as
+  κT = 8 against TWAP for 1% of a day over an hour (the one cell tested). The standard deviation of
+  realised cost was 15.90 bp against 35.90 on BTCUSDT and 15.43 against 43.79 on ETHUSDT (p 0.000 both:
+  no resample out of 10,000 reached zero; one generator drew both symbols' starts, as in the first check). Its extra cost, reported beside as
   pre-registered, is +0.91 ± 2.13 bp and +3.72 ± 2.36: too noisy to judge with 180 orders.
 - **The gain hardly depends on size:** +0.66, +0.66 and +0.66 bp for 0.1%, 1% and 5% of a day (BTCUSDT,
   4 hours).

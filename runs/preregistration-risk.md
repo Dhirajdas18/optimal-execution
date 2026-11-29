@@ -28,3 +28,8 @@ than TWAP's, on unseen days?
 ## Expectation, stated in advance
 Pass on both: front-loading leaves less of the order exposed to the market's move. A failure is
 reported as such.
+
+## After the run (added 2026-11-30, not rerun)
+- Ran once (2026-11-29T20:47:55Z): PASS on both symbols.
+- As in the first check, start times are a seeded fraction of the range and one generator serves both
+  symbols, so each symbol's orders start at different times.

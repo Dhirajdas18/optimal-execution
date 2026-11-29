@@ -44,3 +44,31 @@ def test_reduce_all_fetches_ahead_and_keeps_job_order(monkeypatch, tmp_path):
     out = days.reduce_all(dl, symbols=("AUSDT", "BUSDT"), workers=2)
     assert out == [f"{s}|{d}" for s in ("AUSDT", "BUSDT") for d in dl]
     assert sorted(seen) == sorted((s, d) for s in ("AUSDT", "BUSDT") for d in dl)
+
+
+def test_downloads_stay_a_bounded_number_of_days_ahead_of_processing(monkeypatch, tmp_path):
+    import concurrent.futures as cf
+    import threading
+    import time
+
+    monkeypatch.setenv("OE_DATA_DIR", str(tmp_path / "binance"))
+    lock, state = threading.Lock(), {"fetched": 0, "processed": 0, "lead": 0}
+
+    def prefetch(job):
+        with lock:
+            state["fetched"] += 1
+            state["lead"] = max(state["lead"], state["fetched"] - state["processed"])
+
+    def slow(job):
+        time.sleep(0.02)
+        with lock:
+            state["processed"] += 1
+        return job
+
+    monkeypatch.setattr(days, "prefetch", prefetch)
+    monkeypatch.setattr(days, "_job", slow)
+    monkeypatch.setattr(days, "_low_priority", lambda: None)
+    monkeypatch.setattr(cf, "ProcessPoolExecutor", cf.ThreadPoolExecutor)
+    jobs = [dt.date(2023, 6, 1) + dt.timedelta(i) for i in range(30)]
+    days.reduce_all(jobs, symbols=("AUSDT",), workers=1)
+    assert state["lead"] <= max(days.DOWNLOAD_THREADS, 2) + 1  # `ahead` fetched + 1 processing

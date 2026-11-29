@@ -155,5 +155,8 @@ def reduce_all(days_list=None, symbols=SYMBOLS, workers: int | None = None) -> l
             fetched.pop(i).result()  # its zips are on disk (or it is cached / missing)
             done.append(ex.submit(_job, job))
             if i + ahead < len(jobs):
+                if i + 1 >= workers:
+                    # at most `workers` days being processed and `ahead` fetched: bounds disk use
+                    done[i + 1 - workers].result()
                 fetched[i + ahead] = dl.submit(prefetch, jobs[i + ahead])
         return [f.result() for f in done]
