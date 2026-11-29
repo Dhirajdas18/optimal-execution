@@ -23,18 +23,18 @@ def day_start(day: dt.date) -> int:
     return int(dt.datetime(day.year, day.month, day.day, tzinfo=dt.UTC).timestamp() * 1000)
 
 
-def seconds(q: pd.DataFrame, trades: pd.DataFrame, start: int) -> pd.DataFrame:
+def seconds(q, trades: pd.DataFrame, start: int) -> pd.DataFrame:
     """Each second t of the day: the book at t (last quote at or before t), mid, and the buy and
     sell aggressor notional and the worst trade prices in [t, t + 1 s)."""
     t = start + 1000 * np.arange(86_400)
-    i = np.searchsorted(q["ts"].to_numpy(), t, side="right") - 1
+    i = np.searchsorted(np.asarray(q["ts"]), t, side="right") - 1
     ok = i >= 0
     ii = np.clip(i, 0, None)
-    bid = np.where(ok, q["bid"].to_numpy()[ii], np.nan)
-    ask = np.where(ok, q["ask"].to_numpy()[ii], np.nan)
+    bid = np.where(ok, np.asarray(q["bid"])[ii], np.nan)
+    ask = np.where(ok, np.asarray(q["ask"])[ii], np.nan)
     out = pd.DataFrame({"t": t, "bid": bid, "ask": ask, "mid": (bid + ask) / 2,
-                        "bid_qty": np.where(ok, q["bid_qty"].to_numpy()[ii], np.nan),
-                        "ask_qty": np.where(ok, q["ask_qty"].to_numpy()[ii], np.nan)})
+                        "bid_qty": np.where(ok, np.asarray(q["bid_qty"])[ii], np.nan),
+                        "ask_qty": np.where(ok, np.asarray(q["ask_qty"])[ii], np.nan)})
     k = (trades["ts"].to_numpy() - start) // 1000
     m = (k >= 0) & (k < 86_400)
     k, n = k[m], (trades["price"] * trades["qty"]).to_numpy()[m]
@@ -55,18 +55,34 @@ def reduce_day(sym: str, day: dt.date) -> dict | None:
     if base.with_suffix(".json").exists():
         return json.loads(base.with_suffix(".json").read_text())
     try:
-        q, crossed = micro.clean(binance.quotes(sym, day))
+        qpath = binance.download("bookTicker", sym, day)
         trades = binance.trades(sym, day)
         book = binance.book_depth(sym, day)
     except FileNotFoundError:
         return None
     start = day_start(day)
-    qt = micro.quoted(q)
+    # plain arrays, one copy, only the columns used: a busy day has tens of millions of quotes
+    import pyarrow.parquet as pq
+
+    tbl = pq.read_table(qpath, columns=["ts", "bid", "bid_qty", "ask", "ask_qty"])
+    q = {c: tbl.column(c).to_numpy() for c in tbl.column_names}
+    del tbl
+    bad = q["bid"] >= q["ask"]  # crossed or locked quotes are dropped (as micro.clean)
+    crossed = int(bad.sum())
+    if crossed:
+        q = {c: v[~bad] for c, v in q.items()}
+    del bad
+    mid = np.add(q["bid"], q["ask"])  # in place, same values as micro.quoted's (bid + ask) / 2
+    mid /= 2
+    spread = np.subtract(q["ask"], q["bid"])
+    spread /= mid
+    spread *= 1e4
+    qt = {"ts": q["ts"], "mid": mid, "spread_bp": spread}
     o = micro.taker_orders(trades)
     o["notional"] = o["price"] * o["qty"]
     big = o[o["notional"] >= o["notional"].quantile(1 - TOP)]
     sums, counts = impact.response_sums(big, qt, TAUS_S, end=start + impact.DAY_MS)
-    prof = impact.profiles(qt["ts"].to_numpy(), qt["spread_bp"].to_numpy(), trades["ts"].to_numpy(),
+    prof = impact.profiles(qt["ts"], qt["spread_bp"], trades["ts"].to_numpy(),
                            (trades["price"] * trades["qty"]).to_numpy(), start)
     sec = seconds(q, trades, start)
     base.parent.mkdir(parents=True, exist_ok=True)
@@ -77,7 +93,7 @@ def reduce_day(sym: str, day: dt.date) -> dict | None:
            "resp_sum": sums.tolist(), "resp_n": counts.tolist(),
            "vol_share": prof["vol_share"].tolist(),
            "spread_bp": prof["spread_bp"].tolist(), "depth": impact.depth(book),
-           "mean_spread_bp": micro.time_weighted(qt["spread_bp"].to_numpy(), qt["ts"].to_numpy(),
+           "mean_spread_bp": micro.time_weighted(qt["spread_bp"], qt["ts"],
                                                  start + impact.DAY_MS)}
     base.with_suffix(".json").write_text(json.dumps(row))
     for kind in ("bookTicker", "trades"):  # reduced: the raw files are not needed again

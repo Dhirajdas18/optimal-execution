@@ -6,7 +6,7 @@ import re
 import subprocess
 
 RESERVE_GB = 6.0
-PER_WORKER_GB = 8.0  # worst seen: one busy early-2024 day of quotes while parsing (8.1 GB)
+PER_WORKER_GB = 5.0  # one busy day after the streaming loader (4.4 GB peak, BTC 2023-12-14)
 
 
 def available_gb(text: str | None = None) -> float | None:

@@ -87,22 +87,108 @@ def _parse(kind: str, raw: bytes) -> pd.DataFrame:
     raise ValueError(f"unknown kind {kind!r}")
 
 
+def _fetch_to_file(url: str, path: Path) -> str:
+    """Stream `url` to `path` (never the whole file in memory); return its SHA-256."""
+    for attempt in range(4):
+        try:
+            h = hashlib.sha256()
+            with urllib.request.urlopen(url, timeout=120) as r, open(path, "wb") as f:
+                while chunk := r.read(1 << 20):
+                    h.update(chunk)
+                    f.write(chunk)
+            return h.hexdigest()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise FileNotFoundError(url) from e
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
+    raise AssertionError("unreachable")
+
+
+STREAM_KINDS = {
+    "bookTicker": (["transaction_time", "update_id", "best_bid_price", "best_bid_qty",
+                    "best_ask_price", "best_ask_qty"], ["ts", "update_id"]),
+    "trades": (["time", "price", "qty", "is_buyer_maker"], ["ts"]),
+}
+
+
+def _stream_batch(kind: str, b):
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    if kind == "bookTicker":
+        return pa.table({"ts": b["transaction_time"], "update_id": b["update_id"],
+                         "bid": b["best_bid_price"], "bid_qty": b["best_bid_qty"],
+                         "ask": b["best_ask_price"], "ask_qty": b["best_ask_qty"]})
+    maker = pc.equal(pc.utf8_lower(pc.cast(b["is_buyer_maker"], pa.string())), "true")
+    sign = pc.if_else(maker, pa.scalar(-1, pa.int8()), pa.scalar(1, pa.int8()))
+    return pa.table({"ts": b["time"], "price": b["price"], "qty": b["qty"], "sign": sign})
+
+
+def _stream_parquet(kind: str, zpath: Path, tmp: Path) -> None:
+    """Convert a big daily csv inside the zip to parquet batch by batch (a busy day's quotes are
+    several GB as text); sorted as before, re-sorting only if the file is out of order."""
+    import pyarrow.csv as pcsv
+    import pyarrow.parquet as pq
+
+    cols, keys = STREAM_KINDS[kind]
+    writer, last, ordered = None, None, True
+    with zipfile.ZipFile(zpath) as z, z.open(z.namelist()[0]) as f:
+        reader = pcsv.open_csv(f, read_options=pcsv.ReadOptions(block_size=64 << 20),
+                               convert_options=pcsv.ConvertOptions(include_columns=cols))
+        for batch in reader:
+            t = _stream_batch(kind, batch)
+            if t.num_rows == 0:
+                continue
+            k = np.column_stack([t[c].to_numpy() for c in keys])  # sort keys, row by row
+            if last is not None:
+                k = np.vstack([last, k])
+            d = np.diff(k, axis=0)
+            # in order when the first key rises, or stays equal while the next one doesn't fall
+            bad = d[:, 0] < 0
+            if d.shape[1] > 1:
+                bad |= (d[:, 0] == 0) & (d[:, 1] < 0)
+            ordered = ordered and not bad.any()
+            last = k[-1:]
+            writer = writer or pq.ParquetWriter(tmp, t.schema)
+            writer.write_table(t)
+    if writer is not None:
+        writer.close()
+    if not ordered:
+        # ties and rare out-of-order rows: sort exactly as the in-memory parser did
+        df = pd.read_parquet(tmp).sort_values(keys, kind="stable").reset_index(drop=True)
+        df.to_parquet(tmp, index=False)
+
+
 def download(kind: str, symbol: str, day: dt.date | str) -> Path:
-    """Fetch one file (cached), verify its checksum, store it as parquet and return the path."""
+    """Fetch one file (cached), verify its checksum, store it as parquet and return the path. The
+    zip is streamed to disk and big csv files are converted in batches, so a busy day never sits in
+    memory as text."""
     period = day if isinstance(day, str) else day.isoformat()
     out = data_dir() / kind / symbol / f"{period}.parquet"
     if out.exists():
         return out
     url = _url(kind, symbol, period)
-    raw = _fetch(url)
-    want = _fetch(url + ".CHECKSUM").decode().split()[0]
-    if hashlib.sha256(raw).hexdigest() != want:
-        raise ValueError(f"checksum mismatch for {url}")
-    df = _parse(kind, raw)
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_suffix(".tmp")
-    df.to_parquet(tmp, index=False)
-    tmp.rename(out)  # never leave a half-written parquet behind
+    zpath, tmp = out.with_suffix(".zip.tmp"), out.with_suffix(".tmp")
+    try:
+        got = _fetch_to_file(url, zpath)
+        want = _fetch(url + ".CHECKSUM").decode().split()[0]
+        if got != want:
+            raise ValueError(f"checksum mismatch for {url}")
+        if kind in STREAM_KINDS:
+            _stream_parquet(kind, zpath, tmp)
+        else:
+            _parse(kind, zpath.read_bytes()).to_parquet(tmp, index=False)
+        tmp.rename(out)  # never leave a half-written parquet behind
+    finally:
+        zpath.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
     return out
 
 

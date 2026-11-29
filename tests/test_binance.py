@@ -37,6 +37,13 @@ def fake_net(monkeypatch, tmp_path):
         return body
 
     monkeypatch.setattr(binance, "_fetch", fetch)
+
+    def fetch_to_file(url, path):
+        body = fetch(url)
+        path.write_bytes(body)
+        return hashlib.sha256(body).hexdigest()
+
+    monkeypatch.setattr(binance, "_fetch_to_file", fetch_to_file)
     monkeypatch.setenv("OE_DATA_DIR", str(tmp_path))
     return state
 

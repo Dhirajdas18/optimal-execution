@@ -55,7 +55,7 @@ def response_sums(orders: pd.DataFrame, quotes: pd.DataFrame, taus_s, end: int |
     """Sum and count of sign·(mid(t+τ) − mid(t⁻)) in bp over `orders`, per τ. mid(t⁻): the last mid
     stamped strictly before the order; mid(t+τ): the last at or before t+τ, missing when t+τ is past
     `end` (the day's end), so late orders don't read a stale quote."""
-    qt, qm = quotes["ts"].to_numpy(), quotes["mid"].to_numpy(float)
+    qt, qm = np.asarray(quotes["ts"]), np.asarray(quotes["mid"], float)
     t, s = orders["ts"].to_numpy(), orders["sign"].to_numpy(float)
     before = _mid_at(qt, qm, t, strict=True)
     sums, counts = [], []
@@ -95,18 +95,20 @@ def profiles(quote_ts, spread_bp, trade_ts, notional, day_start: int,
              bucket_ms: int = 1_800_000) -> pd.DataFrame:
     """Per UTC bucket: share of the day's traded notional and the time-weighted quoted spread."""
     n = DAY_MS // bucket_ms
-    qt = np.asarray(quote_ts) - day_start
     edges = np.arange(n + 1) * bucket_ms
-    # split each quote's lifetime across the buckets it covers
-    ts = np.unique(np.concatenate([qt, edges]))
-    ts = ts[(ts >= 0) & (ts < DAY_MS)]
-    i = np.searchsorted(qt, ts, side="right") - 1
-    sp = np.where(i >= 0, np.asarray(spread_bp, float)[np.clip(i, 0, None)], np.nan)
-    dur = np.diff(np.append(ts, DAY_MS)).astype(float)
-    b = ts // bucket_ms
-    ok = np.isfinite(sp)
-    w = np.bincount(b[ok], weights=dur[ok], minlength=n)
-    x = np.bincount(b[ok], weights=(sp * dur)[ok], minlength=n)
+    # running integral of the spread over time, evaluated at the bucket edges: quote k lasts until
+    # quote k+1 (the last until midnight); two arrays of the quote count, no merge with the edges
+    s = np.clip(np.asarray(quote_ts) - day_start, 0, DAY_MS).astype(float)
+    sp = np.asarray(spread_bp, float)
+    cum = np.diff(s, append=float(DAY_MS))
+    cum *= sp
+    np.cumsum(cum, out=cum)
+    j = np.searchsorted(s, edges, side="right") - 1  # last quote at or before each edge
+    jj = np.clip(j, 0, None)
+    before = np.where(jj > 0, cum[np.clip(jj - 1, 0, None)], 0.0)
+    area = np.where(j >= 0, before + sp[jj] * (edges - s[jj]), 0.0)
+    x = np.diff(area)
+    w = np.diff(np.clip(edges - (s[0] if len(s) else DAY_MS), 0, None))  # time covered by quotes
     tb = (np.asarray(trade_ts) - day_start) // bucket_ms
     tok = (tb >= 0) & (tb < n)
     v = np.bincount(tb[tok], weights=np.asarray(notional, float)[tok], minlength=n)
