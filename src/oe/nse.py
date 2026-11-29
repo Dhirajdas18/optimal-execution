@@ -46,6 +46,32 @@ def add_fields(p: pd.DataFrame) -> pd.DataFrame:
     return p
 
 
+def total_return(price: pd.Series, points: pd.Series) -> pd.Series:
+    """Index value with dividends reinvested (start = 1), from the price index and NSE's dividend
+    points (a running total of dividends in index points that resets about once a year). A drop to
+    under a fifth of the day before is a reset; a smaller drop is a correction and is kept."""
+    points = points.ffill().fillna(0.0)
+    prev = points.shift()
+    paid = (points - prev).where(~(points < 0.2 * prev), points).fillna(0.0)
+    r = (price + paid) / price.shift()
+    return r.fillna(1.0).cumprod()
+
+
+def load_nifty(lake: Path, start, end) -> pd.DataFrame:
+    """Nifty 50 price and dividends-included values (start = 1) between start and end."""
+    files = [f for f in sorted((lake / "index").glob("*.parquet"))
+             if str(pd.Timestamp(start).date()) <= f.stem <= min(str(pd.Timestamp(end).date()),
+                                                                  LAKE_END)]
+    d = pd.concat([pd.read_parquet(f, columns=["date", "index", "close"]) for f in files])
+    w = d[d["index"].isin(["Nifty 50", "Nifty50 Dividend Points"])].pivot_table(
+        index="date", columns="index", values="close").sort_index()
+    w.index = pd.to_datetime(w.index)
+    price = w["Nifty 50"].dropna()
+    return pd.DataFrame({"price": price / price.iloc[0],
+                         "total": total_return(price, w["Nifty50 Dividend Points"].reindex(
+                             price.index))})
+
+
 def fills(picks: pd.DataFrame) -> pd.DataFrame:
     """Every buy and sell implied by consecutive picks of each config: (config, signal_date,
     trade_date, symbol, side). Kept names are not trades in this table."""
@@ -102,7 +128,8 @@ def simulate(picks: pd.DataFrame, p: pd.DataFrame, fill: str, capital: float,
     targets = {td: list(g["symbol"]) for td, g in picks.groupby("trade_date")}
     dates = close.index[(close.index >= min(targets)) & (close.index <= max(close.index))]
     nav, w = 1.0, pd.Series(dtype=float)  # w: value of each holding (as a share of the start)
-    out = {}
+    # the book is worth 1 at the first signal close, before any trading cost
+    out = {picks.loc[picks["trade_date"] == min(targets), "signal_date"].iloc[0]: 1.0}
     prev = None
     for d in dates:
         if prev is not None and len(w):

@@ -930,13 +930,13 @@ def nse_report(out: Path) -> dict:
             f"open {row['open']:+.1f}, VWAP {row['vwap']:+.1f}, close {row['close']:+.1f}; VWAP − "
             f"open {row['vwap_minus_open']:+.1f} ± {row['vwap_minus_open_se']:.1f}, close − open "
             f"{row['close_minus_open']:+.1f} ± {row['close_minus_open_se']:.1f} ({len(x):,} fills)")
-    m = pd.read_parquet(nse._dir() / "market.parquet")
-    start, end = picks["trade_date"].min(), p["date"].max()
-    nifty = m.set_index("date")["nifty"]
-    nifty = nifty[(nifty.index >= start) & (nifty.index <= end)].dropna()
-    nifty_perf = nse.perf(nifty)
-    pr["Nifty 50 (price index) same period"] = (f"CAGR {nifty_perf['cagr']:+.1%}, Sharpe "
-                                               f"{nifty_perf['sharpe']:.2f}")
+    start = picks.loc[picks["trade_date"] == picks["trade_date"].min(), "signal_date"].iloc[0]
+    nifty = nse.load_nifty(nse._dir(), start, p["date"].max())
+    nifty_perf, nifty_price = nse.perf(nifty["total"]), nse.perf(nifty["price"])
+    pr["Nifty 50 same period"] = (
+        f"with dividends CAGR {nifty_perf['cagr']:+.1%}, Sharpe {nifty_perf['sharpe']:.2f} (the "
+        f"bar below); price index alone CAGR {nifty_price['cagr']:+.1%}, Sharpe "
+        f"{nifty_price['sharpe']:.2f}")
     cap_rows = []
     for cfg in configs:
         c = picks[picks["config"] == cfg]
@@ -958,12 +958,15 @@ def nse_report(out: Path) -> dict:
         for fill in nse.FILLS:
             r = cap[(cap["config"] == cfg) & (cap["fill"] == fill) & (cap["model"] == "max")]
             below = r[r["wiped_out"] | (r["sharpe"] < nifty_perf["sharpe"])]
+            below_p = r[r["wiped_out"] | (r["sharpe"] < nifty_price["sharpe"])]
+            limit_p = (f"₹{below_p['capital'].min() / 1e7:g} cr" if len(below_p)
+                       else "none up to ₹100 cr")
             limit = f"₹{below['capital'].min() / 1e7:g} cr" if len(below) else "none up to ₹100 cr"
             pr[f"capacity {cfg} at {fill}"] = (
                 ", ".join(f"₹{x['capital'] / 1e7:g} cr " + ("wiped out" if x["wiped_out"]
                                                             else f"Sharpe {x['sharpe']:.2f}")
                           for x in r.to_dict("records"))
-                + f"; first below Nifty: {limit}")
+                + f"; first below Nifty with dividends: {limit} (price index: {limit_p})")
         imp = cap[(cap["config"] == cfg) & (cap["fill"] == "open") & (cap["model"] == "impact")]
         pr[f"capacity {cfg} at open, square root without the 5 bp floor"] = ", ".join(
             f"₹{x['capital'] / 1e7:g} cr " + ("wiped out" if x["wiped_out"]
@@ -980,6 +983,7 @@ def nse_report(out: Path) -> dict:
     DOCS.mkdir(parents=True, exist_ok=True)
     (DOCS / "nse.json").write_text(json.dumps(_nulls(
         {"timing": timing_rows, "capacity": cap.to_dict("records"), "nifty": nifty_perf,
+         "nifty_price": nifty_price,
          "capitals": list(CAPITALS)})))
     _nse_charts(out, timing_rows, cap, nifty_perf)
     return pr
@@ -1009,7 +1013,7 @@ def _nse_charts(out: Path, timing_rows: list, cap: pd.DataFrame, nifty: dict) ->
             ax.plot(r["capital"] / 1e7, r["sharpe"], ls, color=c[i % len(c)], lw=2, marker="o",
                     ms=4, label=cfg.split(" (")[0] if fill == "open" else None)
     ax.axhline(nifty["sharpe"], color=plots.TEXT_2, lw=1.2, ls=":",
-               label=f"Nifty 50 (Sharpe {nifty['sharpe']:.2f})")
+               label=f"Nifty 50 with dividends (Sharpe {nifty['sharpe']:.2f})")
     ax.set_xscale("log")
     caps = [c / 1e7 for c in CAPITALS]
     ax.set_xticks(caps, [f"{c:g}" for c in caps])

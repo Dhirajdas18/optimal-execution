@@ -42,7 +42,7 @@ def test_simulate_without_trades_follows_the_close_after_the_first_buy():
                           "trade_date": [d[25]], "symbol": ["AAA"]})
     nav = nse.simulate(picks, p, "close", capital=1e5, model="flat")
     entry = nse.charges(1e5, 0, 0) / 1e5 + nse.FLAT_SLIP
-    want = (1 - entry) * (1.001 ** (len(nav) - 1))
+    want = (1 - entry) * (1.001 ** (len(nav) - 2))  # first point: the signal close, before entry
     assert nav.iloc[-1] == pytest.approx(want, rel=1e-9)
 
 
@@ -72,3 +72,21 @@ def test_a_book_eaten_by_costs_stops_at_zero():
                           "trade_date": d[25:39], "symbol": ["AAA", "BBB"] * 7})
     nav = nse.simulate(picks, p, "open", capital=100.0, model="flat")  # ₹100: DP fee eats it
     assert nav.iloc[-1] == 0 and (nav >= 0).all() and nse.perf(nav)["wiped_out"]
+
+
+def test_total_return_adds_dividend_points_and_handles_the_yearly_reset():
+    d = pd.bdate_range("2024-03-27", periods=5)
+    price = pd.Series([100.0, 100.0, 100.0, 100.0, 100.0], index=d)
+    points = pd.Series([9.0, 10.0, 0.0, 1.0, 0.9], index=d)  # day 3 reset, day 5 fix
+    tr = nse.total_return(price, points)
+    assert tr.iloc[0] == 1.0
+    assert tr.iloc[1:].div(tr.shift().iloc[1:]).round(6).tolist() == [1.01, 1.0, 1.01, 0.999]
+
+
+def test_value_starts_at_one_before_the_first_trade():
+    p = _panel()
+    d = sorted(p["date"].unique())
+    picks = pd.DataFrame({"config": "c", "h": 100, "k": 1, "signal_date": [d[24]],
+                          "trade_date": [d[25]], "symbol": ["AAA"]})
+    nav = nse.simulate(picks, p, "close", capital=1e5, model="flat")
+    assert nav.index[0] == d[24] and nav.iloc[0] == 1.0 and nav.iloc[1] < 1.0

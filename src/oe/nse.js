@@ -30,7 +30,7 @@
         hovertemplate: "₹%{x} cr: Sharpe %{y:.2f}<extra>" + short(c) + "</extra>" };
     });
     const caps = D.capitals.map((c) => c / 1e7);
-    traces.push({ type: "scatter", mode: "lines", name: `Nifty 50 (Sharpe ${D.nifty.sharpe.toFixed(2)})`,
+    traces.push({ type: "scatter", mode: "lines", name: `Nifty 50 with dividends (Sharpe ${D.nifty.sharpe.toFixed(2)})`,
       x: [caps[0], caps[caps.length - 1]], y: [D.nifty.sharpe, D.nifty.sharpe], hoverinfo: "skip",
       line: { color: css("--text-2"), dash: "dot", width: 1.5 } });
     Plotly.react("c-nse-capacity", traces, { ...base(), margin: { l: 56, r: 16, t: 8, b: narrow() ? 150 : 90 },

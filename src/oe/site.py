@@ -90,10 +90,11 @@ def nse_section(d: dict) -> str:
     n = d["nse"]
     allr = next(r for r in n["timing"] if r["config"] == "all")
     rows = [r for r in n["timing"] if r["config"] != "all"]
-    headline = (f"All configs: the open is cheapest; the day's VWAP costs "
+    headline = ("Over all fills (most from the 1-day ranker) the open is cheapest: the day's VWAP "
+                f"costs "
                 f"{allr['vwap_minus_open']:+.1f} ± {allr['vwap_minus_open_se']:.1f} bp more and "
                 f"the close {allr['close_minus_open']:+.1f} ± {allr['close_minus_open_se']:.1f} bp "
-                "more (± one standard error).")
+                "more (± one standard error). The slow configs show no clear difference.")
     cfgopts = "".join(f'<option value="{r["config"]}">{r["config"].split(" (")[0]}</option>'
                       for r in rows)
     nifty = f"Sharpe {n['nifty']['sharpe']:.2f}"
