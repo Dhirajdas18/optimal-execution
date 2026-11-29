@@ -153,19 +153,22 @@ to 0.05 bp cheaper than TWAP there. The picks, the 30 check days (10 a month, Ja
 frozen 2023 parameters and the pass rule (the pick cheaper than TWAP with a one-sided block-bootstrap p
 below 0.05, per symbol) were [pre-registered](runs/preregistration.md) before any 2024 file was read,
 including the expectation that it would fail. The check then ran once on 180 orders a symbol (6 a day);
-prices,
-spreads and books are real, our own push is the frozen model.
+prices, spreads and top-of-book sizes are real; book depth and our own push are the frozen 2023 model.
 
 - **BTCUSDT fails:** VWAP cost 32.80 bp against TWAP's 32.71, a gain of −0.09 ± 0.13 bp (p 0.828).
 - **ETHUSDT fails:** Obizhaeva–Wang cost 34.88 against 34.89, a gain of +0.00 ± 0.01 bp (p 0.190).
 - **No cell clears the bar:** the largest gains are +0.66 bp for BTCUSDT over 4 hours (p 0.16, for every
   size) and +0.02 bp for ETHUSDT at 5% over 10 minutes (p 0.054); several are negative.
 - **The gain hardly depends on size:** +0.66, +0.66 and +0.66 bp for 0.1%, 1% and 5% of a day (BTCUSDT,
-  4 hours); what separates these schedules is when their pieces trade against the market's move, not
-  their modelled push.
-- **What it means:** among the schedules here, on these markets, none beats evenly spread trading on
-  realised cost; their differences are far smaller than the market's own move. Choosing among them is a
+  4 hours).
+- **What it means:** among the schedules here, on these markets, none is shown to beat evenly spread
+  trading on realised cost (some cells come out ahead, none significantly). Choosing among them is a
   choice about risk (finding 3), not expected cost.
+- **Disclosed after the run:** the check days were processed partly before and partly after a
+  speed-only change to the loader (streaming instead of loading whole files); re-processing a 2023 day
+  both ways gives an identical per-second table and day facts. Two details differ from the
+  pre-registration's wording without changing the result: start times are drawn as a seeded fraction of
+  the same range, and one random generator serves both symbols.
 
 ## Quick start
 

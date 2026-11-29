@@ -30,3 +30,12 @@ frozen fit-zone model), because no recorded price ever reacted to these orders.
 On the fit days the picks beat TWAP by 0.04–0.05 bp in the headline cell, far less than the spread of the
 market's move (about 24 bp over an hour). The check is expected to fail; it is run because the rule was
 fixed in advance, and a failure is reported as such.
+
+## After the run (added 2026-11-30, the check was not rerun)
+- The check ran once (2026-11-29T19:50:18Z) and failed on both symbols, as expected.
+- The check days were downloaded and reduced partly before and partly after a speed-only loader change
+  (streaming instead of whole files); a 2023 day re-processed both ways gives identical results.
+- Book depth is the frozen 2023 density, not the check days' (only top-of-book sizes are from the check
+  days), contrary to "book depth come from the check days" above.
+- Start times are a seeded fraction of the same range (not integer draws), and one generator serves both
+  symbols.
