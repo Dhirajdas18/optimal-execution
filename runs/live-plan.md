@@ -1,0 +1,22 @@
+# Live paper sessions: the plan, fixed before the first session
+
+Paper only: the executor reads Binance's public stream and sends no orders. Each session runs 30
+minutes and starts only when the user says go (nothing runs unattended); each runs BTCUSDT and ETHUSDT
+parent orders at two sizes side by side off the same stream (paper orders don't affect the market or
+each other).
+
+## Slots (IST, fixed in advance)
+| Slot | Time (IST) | Covers | Needed |
+|---|---|---|---|
+| Asia | 10:30 | Asian trading hours | 2 sessions |
+| Europe | 16:00 | European trading hours | 2 sessions |
+| US | 20:30 | US open, the busiest hours | 2 sessions |
+
+Rules: a session starts within about an hour of its slot time. A missed slot (Mac off, user away) is
+recorded as missed and waits for the same slot on a later day; the next slot that comes round runs if
+it still needs a session. Sessions are never moved to a different hour because of what the market is
+doing.
+
+## Log
+| Date | Slot | Started (IST) | Session | Note |
+|---|---|---|---|---|
