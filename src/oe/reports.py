@@ -340,8 +340,9 @@ def _schedule_charts(out: Path, g: pd.DataFrame) -> None:
     axes[0].set_ylabel("expected cost of 1% of a day (bp)")
     axes[1].legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.12),
                    ncol=5)
-    fig.suptitle("Expected cost (book + own impact) by schedule and time allowed; bars: a quarter "
-                 "of the market move's spread (risk); POV only where every order finished 95%+",
+    fig.suptitle("Expected cost (book + own impact) by schedule and time allowed\n"
+                 "bars: a quarter of the market move's spread (risk); POV only where every order "
+                 "finished 95%+",
                  x=0.01, ha="left")
     fig.tight_layout()
     plots.save(fig, out, "schedules")
