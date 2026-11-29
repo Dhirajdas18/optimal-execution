@@ -18,7 +18,7 @@ explore the impact measurements and run the execution schedules with your own se
 - [x] The simple schedules: all at once, TWAP, VWAP, participation of volume
 - [x] Almgren–Chriss from scratch: the cost–risk frontier
 - [x] Obizhaeva–Wang: a book that refills, and what it changes
-- [ ] Every schedule on real ticks, and a once-only check on unseen days
+- [x] Every schedule on real ticks, and a once-only check on unseen days
 - [ ] A live paper executor on the exchange stream
 - [ ] When and how much the reference model should trade
 
@@ -142,6 +142,31 @@ depth snapshots), on the 288 orders worth 1% of a day.
   34.58 and 34.29 bp of cost against 34.79, 34.29 and 34.21; on TRBUSDT over 10 minutes it costs 109.11
   against 84.16.
 
+### 5. On 30 unseen days the 2023 picks don't beat TWAP: the pre-registered check fails on both
+
+<a href="docs/img/check.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/check.png"><img src="docs/img/check.gif" alt="How much cheaper than TWAP the pre-registered picks were on 30 days of early 2024, by size and time allowed, per symbol, with standard errors"></picture></a>
+
+On the 2023 days every candidate (VWAP, Almgren–Chriss κT 0.5 to 8, Obizhaeva–Wang) ran on the 288 orders
+of finding 2, and for each size and time allowed the one with the lowest mean cost was picked: VWAP for
+BTCUSDT and Obizhaeva–Wang for ETHUSDT in the headline cell (1% of a median day over an hour), each 0.04
+to 0.05 bp cheaper than TWAP there. The picks, the 30 check days (10 a month, January–March 2024), the
+frozen 2023 parameters and the pass rule (the pick cheaper than TWAP with a one-sided block-bootstrap p
+below 0.05, per symbol) were [pre-registered](runs/preregistration.md) before any 2024 file was read,
+including the expectation that it would fail. The check then ran once on 180 orders a symbol (6 a day);
+prices,
+spreads and books are real, our own push is the frozen model.
+
+- **BTCUSDT fails:** VWAP cost 32.80 bp against TWAP's 32.71, a gain of −0.09 ± 0.13 bp (p 0.828).
+- **ETHUSDT fails:** Obizhaeva–Wang cost 34.88 against 34.89, a gain of +0.00 ± 0.01 bp (p 0.190).
+- **No cell clears the bar:** the largest gains are +0.66 bp for BTCUSDT over 4 hours (p 0.16, for every
+  size) and +0.02 bp for ETHUSDT at 5% over 10 minutes (p 0.054); several are negative.
+- **The gain hardly depends on size:** +0.66, +0.66 and +0.66 bp for 0.1%, 1% and 5% of a day (BTCUSDT,
+  4 hours); what separates these schedules is when their pieces trade against the market's move, not
+  their modelled push.
+- **What it means:** among the schedules here, on these markets, none beats evenly spread trading on
+  realised cost; their differences are far smaller than the market's own move. Choosing among them is a
+  choice about risk (finding 3), not expected cost.
+
 ## Quick start
 
 ```bash
@@ -150,7 +175,8 @@ uv run oe report impact   # downloads the sample days into OE_DATA_DIR (default 
 uv run oe report schedules
 uv run oe report ac
 uv run oe report ow
-# topics: impact, schedules, ac, ow
+uv run oe report fitpick   # the 2023 picks; `check` ran once (runs/check.json), `checkview` reads it
+# topics: impact, schedules, ac, ow, fitpick, check, checkview
 uv run python scripts/build_site.py  # site/index.html from docs/data
 uv run pytest
 ```

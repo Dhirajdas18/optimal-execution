@@ -715,6 +715,37 @@ def check_report(out: Path) -> dict:
     return {"ran": ran, **printed}
 
 
+def checkview_report(out: Path) -> dict:
+    """Print and chart the saved once-only check (runs/check.json); never reruns it."""
+    saved = json.loads((RUNS / "check.json").read_text())
+    res = saved["results"]
+    c = plots.SERIES
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharey=True)
+    for ax, sym in zip(axes, CHECK_SYMBOLS, strict=True):
+        x = np.arange(len(HORIZONS_S))
+        for i, size in enumerate(SIZES):
+            r = [res[f"{sym}|{size}|{h}"] for h in HORIZONS_S]
+            ax.bar(x + (i - 1) * 0.26, [v["gain"] for v in r], 0.26,
+                   yerr=[v["gain_se"] for v in r], color=c[i], label=f"{size:.1%} of a day",
+                   error_kw={"ecolor": plots.TEXT_2, "lw": 1})
+        ax.axhline(0, color=plots.TEXT, lw=0.8)
+        ax.set_xticks(x, ["10 min", "1 h", "4 h"])
+        ax.set_title(f"{sym}: {res[f'{sym}|verdict']}", loc="left", fontsize=10)
+    axes[0].set_ylabel("pick cheaper than TWAP (bp, ± 1 SE)")
+    axes[0].legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(1.05, -0.1),
+                   ncol=3)
+    fig.suptitle("Once-only check, 30 days of January–March 2024: the 2023 picks against TWAP",
+                 x=0.01, ha="left")
+    fig.tight_layout()
+    plots.save(fig, out, "check")
+    cells = {f"{sym} {size:.1%} {h // 60} min": (
+        f"{res[f'{sym}|{size}|{h}']['pick']} gain {res[f'{sym}|{size}|{h}']['gain']:+.2f} ± "
+        f"{res[f'{sym}|{size}|{h}']['gain_se']:.2f} bp, p {res[f'{sym}|{size}|{h}']['p']:.3f}, "
+        f"{res[f'{sym}|{size}|{h}']['orders']} orders on {res[f'{sym}|{size}|{h}']['days']} days")
+        for sym in CHECK_SYMBOLS for size in SIZES for h in HORIZONS_S}
+    return {"ran": saved["ran"], **saved["printed"], **cells}
+
+
 REPORTS: dict = {"impact": impact_report, "schedules": schedules_report,
                  "ac": ac_report, "ow": ow_report, "fitpick": fitpick_report,
-                 "check": check_report}
+                 "check": check_report, "checkview": checkview_report}
