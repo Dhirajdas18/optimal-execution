@@ -7,7 +7,8 @@ import numpy as np
 
 
 def kappa(lam: float, sigma: float, eta: float, gamma: float, tau: float) -> float:
-    """κ from cosh(κτ) − 1 = κ̃²τ²/2 with κ̃² = λσ²/η̃ and η̃ = η − γτ/2 (eq. 17-19)."""
+    """κ from cosh(κτ) − 1 = κ̃²τ²/2 with κ̃² = λσ²/η̃ and η̃ = η − γτ/2 (the equation before
+    eq. 17; eq. 19 is its τ → 0 limit)."""
     eta_t = eta - 0.5 * gamma * tau
     if eta_t <= 0:
         raise ValueError("η̃ = η − γτ/2 must be positive")
@@ -16,11 +17,12 @@ def kappa(lam: float, sigma: float, eta: float, gamma: float, tau: float) -> flo
 
 
 def trajectory(X: float, T: float, N: int, k: float) -> np.ndarray:
-    """Holdings x_j = X·sinh κ(T − t_j)/sinh κT at t_j = jτ, j = 0..N (eq. 18); κ → 0 is linear."""
+    """Holdings x_j = X·sinh κ(T − t_j)/sinh κT at t_j = jτ, j = 0..N (eq. 17); κ → 0 is linear.
+    Written as e^(−κt)(1 − e^(−2κ(T−t)))/(1 − e^(−2κT)) so a large κT doesn't overflow."""
     t = np.linspace(0, T, N + 1)
     if k * T < 1e-8:
         return X * (1 - t / T)
-    return X * np.sinh(k * (T - t)) / np.sinh(k * T)
+    return X * np.exp(-k * t) * -np.expm1(-2 * k * (T - t)) / -np.expm1(-2 * k * T)
 
 
 def trades(x: np.ndarray) -> np.ndarray:

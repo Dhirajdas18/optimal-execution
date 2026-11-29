@@ -227,7 +227,9 @@ def _loo_params(sym: str, dl: list, info: dict) -> dict:
                   "density": float(np.median([info[e]["depth"]["slope_per_pct"]
                                               for e in oth])) / 100,
                   "curve": np.mean([info[e]["vol_share"] for e in oth], 0),
-                  "sigma_s": float(np.median([_day_vol_bp(sym, e) for e in oth])) / np.sqrt(86_400),
+                  # root-mean-square of the days' volatilities: the pooled risk across days
+                  "sigma_s": float(np.sqrt(np.mean([_day_vol_bp(sym, e) ** 2 for e in oth])))
+                  / np.sqrt(86_400),
                   "half_spread": float(np.mean([info[e]["mean_spread_bp"] for e in oth])) / 2}
     return out
 
@@ -386,11 +388,11 @@ def ac_runs() -> pd.DataFrame:
                             x = ac.trajectory(q, float(h), h, kt / h)
                             child = ac.trades(x)
                             r = execution.run_order(sec, int(side), q, int(st), child, par[d])
-                            e, v = ac.closed_form(q, float(h), h, max(kt, 1e-6) / h, a["sigma"],
-                                                  a["eps"], a["eta"], a["gamma"])
+                            e = ac.expected_cost(x, 1.0, a["eps"], a["eta"], a["gamma"])
+                            v = ac.variance(x, 1.0, a["sigma"])
                             rows.append({"symbol": sym, "size": size, "horizon": h, "kT": kt,
                                          **r, "expected": r["book"] + r["impact"],
-                                         "ac_E": e / q, "ac_risk": float(np.sqrt(v)) / q})
+                                         "ac_E": e / q, "ac_var": v / q**2})
     out = pd.DataFrame(rows)
     if out["cost"].isna().any():
         raise ValueError("an order has no cost (missing mid)")
@@ -403,8 +405,11 @@ def ac_report(out: Path) -> dict:
     runs = ac_runs()
     g = runs.groupby(["symbol", "size", "horizon", "kT"]).agg(
         expected=("expected", "mean"), risk=("drift", "std"), ac_E=("ac_E", "mean"),
-        ac_risk=("ac_risk", "mean"), n=("cost", "size")).reset_index()
-    pr = {"orders": f"{int(g['n'].iloc[0]) * len(days.SYMBOLS)} parent orders, κT in "
+        ac_var=("ac_var", "mean"), n=("cost", "size")).reset_index()
+    g["ac_risk"] = np.sqrt(g["ac_var"])  # pooled over orders, like the simulated spread
+    k1 = ac.kappa(1e-6, 0.95, 2.5e-6, 2.5e-7, 1.0)
+    pr = {"paper's Table 1 (1e6 shares, $50, 5 days, N 5)": f"κ {k1:.3f} a day, κT {5 * k1:.2f}",
+          "orders": f"{int(g['n'].iloc[0]) * len(days.SYMBOLS)} parent orders, κT in "
                     f"{', '.join(f'{k:g}' for k in KAPPA_T)} (0 = TWAP)"}
     for sym in days.SYMBOLS:
         for h in HORIZONS_S:

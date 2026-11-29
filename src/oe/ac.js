@@ -11,7 +11,9 @@ const AC = (() => {
     const out = [];
     for (let j = 0; j <= N; j++) {
       const t = (T * j) / N;
-      out.push(k * T < 1e-8 ? X * (1 - t / T) : (X * Math.sinh(k * (T - t))) / Math.sinh(k * T));
+      // sinh ratio written with exponentials so a large κT doesn't overflow
+      out.push(k * T < 1e-8 ? X * (1 - t / T)
+        : (X * Math.exp(-k * t) * -Math.expm1(-2 * k * (T - t))) / -Math.expm1(-2 * k * T));
     }
     return out;
   }

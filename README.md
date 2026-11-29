@@ -86,7 +86,7 @@ bp of the arrival mid; the market's own move averages zero and is shown as risk 
   of a BTCUSDT day from 34.29 to 17.15 or 68.55 bp. The rate measures everyone's flow, so our own push may
   be smaller, and recorded prices can't show it: no past price reacted to these orders.
 
-### 3. Almgren–Chriss says to hurry here: front-loading cuts the risk by two-thirds for a fraction of a bp
+### 3. In the model, front-loading over 1–4 hours on BTC and ETH costs under 0.3 bp and halves the risk or better
 
 <a href="docs/img/ac_frontier.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/ac_frontier.png"><img src="docs/img/ac_frontier.gif" alt="Expected cost against risk for Almgren-Chriss schedules of rising urgency, simulated and modelled, per symbol and time allowed"></picture></a>
 
@@ -94,20 +94,21 @@ Almgren and Chriss (2000) choose the selling schedule that minimises expected co
 variance, with linear permanent and temporary impact; the answer front-loads the trade at a rate κ
 (κT = 0 is TWAP). Built from the paper's equations and checked on its Table 1 example (1 million shares
 of a $50 stock over 5 days: κ = 0.607 a day, the paper says about 0.6), with a browser version that
-matches Python in CI. Then each Binance order day's own-impact model (finding 2, fitted on the other 15
-days) is mapped to Almgren–Chriss inputs (permanent part as γ, the steady push of the fading part as η,
-the half-spread as ε, per-second volatility as σ), and schedules of κT 0, 0.5, 1, 2, 4 and 8 run through
-the simulator on the 288 orders of finding 2.
+matches Python in CI. Each Binance order day's own-impact model (finding 2, fitted on the other 15 days)
+is then mapped to its inputs (permanent part as γ, the steady push of the fading part as η, the
+half-spread as ε, the other days' pooled per-second volatility as σ; the book walk is left out), and
+schedules of κT 0, 0.5, 1, 2, 4 and 8 run through the simulator on the 288 orders of finding 2. The
+cost side is the impact model of finding 2, not the market; only the risk side uses real prices.
 
-- **Hurrying is nearly free when most of the push stays:** for 1% of a BTCUSDT day over 1 hour, κT = 8
-  costs 34.58 bp against TWAP's 34.29, while the market move's spread falls from 24.1 to 7.8 bp; over 4
-  hours 34.29 against 34.21 bp, risk 21.6 against 59.4. ETHUSDT: 34.66 against 34.43, risk 8.2 against
-  18.7 (1 hour).
-- **The model's expected cost matches the simulation on BTC and ETH:** 34.29 / 34.59 bp (model) against
-  34.29 / 34.58 (simulated) for TWAP / κT = 8 over 1 hour on BTCUSDT.
-- **Its risk is off by up to half:** for TWAP over 4 hours the realised spread of the market's move is
-  59.4 bp on BTCUSDT against the model's 38.1 (volatility from the other days, a random walk), and 43.2
-  against 48.3 on ETHUSDT.
+- **Hurrying is cheap where most of the push stays:** for 1% of a day, κT = 8 against TWAP costs 34.58
+  against 34.29 bp over 1 hour on BTCUSDT (risk 7.8 against 24.1 bp) and 34.29 against 34.21 over 4
+  hours (21.6 against 59.4); ETHUSDT 34.66 against 34.43 (8.2 against 18.7) and 34.42 against 34.36
+  (16.2 against 43.2). Over 10 minutes it costs more: 36.26 against 34.79 on BTCUSDT.
+- **The mapping reproduces the simulator's cost on BTC and ETH:** 34.29 / 34.59 bp (model) against 34.29
+  / 34.58 (simulated) for TWAP / κT = 8 over 1 hour on BTCUSDT. This checks the algebra, not the market.
+- **The model's risk is close over an hour but not beyond:** for TWAP, 22.6 bp (model) against 24.1
+  realised over 1 hour on BTCUSDT, but 45.1 against 59.4 over 4 hours; on ETHUSDT the model is higher,
+  23.7 against 18.7 (1 hour), likely because 1-second mids carry bid-ask bounce (not checked).
 - **The mapping breaks when the push fades slowly:** on TRBUSDT, whose push fades over minutes, the model
   expects 100.83 bp for TWAP over 10 minutes against 84.16 simulated, and 265.96 against 109.11 at
   κT = 8; its steady-push shortcut doesn't hold when the fade is long next to the horizon (topic 4's

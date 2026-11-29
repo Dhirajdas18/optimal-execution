@@ -53,3 +53,9 @@ def test_js_rejects_bad_inputs():
     js = _node(f"const AC = require({json.dumps(str(LAB))});"
                f"console.log(JSON.stringify({json.dumps(bad)}.map(AC.validParams)));")
     assert js == [False, False]
+
+
+def test_js_trajectory_finite_at_extreme_urgency():
+    js = _node(f"const AC = require({json.dumps(str(LAB))});"
+               "console.log(JSON.stringify(AC.trajectory(1, 1, 200, 2000)));")
+    assert all(v is not None for v in js) and js[0] == pytest.approx(1.0)

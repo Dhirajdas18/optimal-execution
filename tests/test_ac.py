@@ -48,3 +48,8 @@ def test_frontier_cost_falls_and_risk_rises_with_lambda():
 def test_lam_for_kappa_inverts_kappa():
     k = ac.kappa(1e-6, 0.95, 2.5e-6, 2.5e-7, 1.0)
     assert ac.lam_for_kappa(k, 0.95, 2.5e-6, 2.5e-7, 1.0) == pytest.approx(1e-6, rel=1e-9)
+
+
+def test_trajectory_stays_finite_at_extreme_urgency():
+    x = ac.trajectory(1.0, 1.0, 200, 2000.0)  # κT = 2000: sinh overflows
+    assert np.all(np.isfinite(x)) and x[0] == pytest.approx(1.0) and x[-1] == 0.0
