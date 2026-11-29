@@ -78,6 +78,8 @@ def _parse(kind: str, raw: bytes) -> pd.DataFrame:
         return df[["day", "open", "high", "low", "close", "volume", "quote_volume", "count"]]
     if kind == "bookDepth":
         df = pd.read_csv(io.BytesIO(text))
+        if not set(df["percentage"].unique()) <= {-5, -4, -3, -2, -1, 1, 2, 3, 4, 5}:
+            raise ValueError(f"unexpected book-depth bands {sorted(df['percentage'].unique())}")
         ts = pd.to_datetime(df["timestamp"]).dt.tz_localize("UTC")
         return pd.DataFrame({"ts": ts.dt.as_unit("ms").astype("int64"),  # unit-safe in pandas 3
                              "pct": df["percentage"].astype(int), "depth": df["depth"],

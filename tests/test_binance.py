@@ -83,3 +83,14 @@ def test_book_depth_parsed_to_ms_and_bands(fake_net):
     first = dt.datetime(2024, 1, 10, 0, 0, 13, tzinfo=dt.UTC)
     assert d["ts"].iloc[0] == int(first.timestamp() * 1000)
     assert d["pct"].tolist() == [-1, 1, -1] and d["notional"].iloc[1] == 960.0
+
+
+def test_book_depth_rejects_unexpected_bands(fake_net, monkeypatch):
+    import pandas as pd
+    import pytest as pt
+
+    bad = pd.DataFrame({"timestamp": ["2024-01-10 00:00:13"], "percentage": [0.2], "depth": [1.0],
+                        "notional": [1.0]})
+    monkeypatch.setattr(binance.pd, "read_csv", lambda *a, **k: bad)
+    with pt.raises(ValueError):
+        binance._parse("bookDepth", _zip("x.csv", "x"))

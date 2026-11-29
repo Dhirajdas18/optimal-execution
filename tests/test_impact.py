@@ -71,3 +71,17 @@ def test_day_blocks_never_share_a_day():
     assert len(blocks) == 4
     for fit, test in blocks:
         assert not set(fit) & set(test) and len(test) == 4 and len(fit) == 12
+
+
+def test_mid_after_the_last_quote_or_day_end_is_missing_not_stale():
+    q = pd.DataFrame({"ts": [0, 500], "mid": [100.0, 101.0]})
+    o = pd.DataFrame({"ts": [600], "sign": [1], "notional": [1.0]})
+    s, n = impact.response_sums(o, q, taus_s=[0, 1], end=1000)
+    assert n.tolist() == [1, 0]  # t+1 s = 1600 is past the day's end: not counted
+
+
+def test_kyle_windows_stop_at_the_last_full_window_with_a_mid_after_it():
+    mid_ts = np.array([0, 999])
+    f, dm = impact.kyle_windows(mid_ts, np.array([100.0, 101.0]), np.array([10]), np.array([1.0]),
+                                day_notional=1.0, w_ms=1000, start=0, end=1000)
+    assert len(f) == 1 and dm[0] == pytest.approx(100.0)

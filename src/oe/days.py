@@ -65,15 +65,7 @@ def reduce_day(sym: str, day: dt.date) -> dict | None:
     o = micro.taker_orders(trades)
     o["notional"] = o["price"] * o["qty"]
     big = o[o["notional"] >= o["notional"].quantile(1 - TOP)]
-    before = impact._mid_at(qt["ts"].to_numpy(), qt["mid"].to_numpy(), big["ts"].to_numpy(),
-                            strict=True)
-    sums, counts = [], []
-    for tau in TAUS_S:
-        after = impact._mid_at(qt["ts"].to_numpy(), qt["mid"].to_numpy(),
-                               big["ts"].to_numpy() + tau * 1000)
-        x = big["sign"].to_numpy() * 1e4 * (after / before - 1)
-        sums.append(float(np.nansum(x)))
-        counts.append(int(np.isfinite(x).sum()))
+    sums, counts = impact.response_sums(big, qt, TAUS_S, end=start + impact.DAY_MS)
     prof = impact.profiles(qt["ts"].to_numpy(), qt["spread_bp"].to_numpy(), trades["ts"].to_numpy(),
                            (trades["price"] * trades["qty"]).to_numpy(), start)
     sec = seconds(q, trades, start)
@@ -82,7 +74,8 @@ def reduce_day(sym: str, day: dt.date) -> dict | None:
     row = {"symbol": sym, "day": day.isoformat(), "crossed": crossed,
            "day_notional": float(o["notional"].sum()), "orders": len(o), "big_orders": len(big),
            "big_min_notional": float(big["notional"].min()),
-           "resp_sum": sums, "resp_n": counts, "vol_share": prof["vol_share"].tolist(),
+           "resp_sum": sums.tolist(), "resp_n": counts.tolist(),
+           "vol_share": prof["vol_share"].tolist(),
            "spread_bp": prof["spread_bp"].tolist(), "depth": impact.depth(book),
            "mean_spread_bp": micro.time_weighted(qt["spread_bp"].to_numpy(), qt["ts"].to_numpy(),
                                                  start + impact.DAY_MS)}

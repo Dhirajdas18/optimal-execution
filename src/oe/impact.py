@@ -50,18 +50,31 @@ def fit_kyle(f: np.ndarray, dm: np.ndarray, bins: int = 20) -> dict:
     return {"lambda": lam, "beta": float(beta), "lambda_c": lam_c, "r2": r2, "n": int(f.size)}
 
 
-def response(orders: pd.DataFrame, quotes: pd.DataFrame, taus_s, top: float = 0.01) -> np.ndarray:
-    """Mean sign·(mid(t+τ) − mid(t⁻)) in bp over the orders in the top `top` share of notional.
-    mid(t⁻): the last mid stamped strictly before the order; mid(t+τ): the last at or before."""
-    o = orders[orders["notional"] >= orders["notional"].quantile(1 - top)] if top < 1 else orders
+def response_sums(orders: pd.DataFrame, quotes: pd.DataFrame, taus_s, end: int | None = None
+                  ) -> tuple[np.ndarray, np.ndarray]:
+    """Sum and count of sign·(mid(t+τ) − mid(t⁻)) in bp over `orders`, per τ. mid(t⁻): the last mid
+    stamped strictly before the order; mid(t+τ): the last at or before t+τ, missing when t+τ is past
+    `end` (the day's end), so late orders don't read a stale quote."""
     qt, qm = quotes["ts"].to_numpy(), quotes["mid"].to_numpy(float)
-    t, s = o["ts"].to_numpy(), o["sign"].to_numpy(float)
+    t, s = orders["ts"].to_numpy(), orders["sign"].to_numpy(float)
     before = _mid_at(qt, qm, t, strict=True)
-    out = []
+    sums, counts = [], []
     for tau in taus_s:
-        after = _mid_at(qt, qm, t + int(tau * 1000))
-        out.append(float(np.nanmean(s * 1e4 * (after / before - 1))))
-    return np.array(out)
+        at = t + int(tau * 1000)
+        after = _mid_at(qt, qm, at)
+        if end is not None:
+            after = np.where(at < end, after, np.nan)
+        x = s * 1e4 * (after / before - 1)
+        sums.append(float(np.nansum(x)))
+        counts.append(int(np.isfinite(x).sum()))
+    return np.array(sums), np.array(counts)
+
+
+def response(orders: pd.DataFrame, quotes: pd.DataFrame, taus_s, top: float = 0.01) -> np.ndarray:
+    """Mean move per τ (response_sums) over the orders in the top `top` share of notional."""
+    o = orders[orders["notional"] >= orders["notional"].quantile(1 - top)] if top < 1 else orders
+    s, n = response_sums(o, quotes, taus_s)
+    return s / n
 
 
 def fit_decay(taus, r) -> dict:
