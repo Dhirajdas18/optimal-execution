@@ -42,3 +42,11 @@ def test_ac_lab_renders_with_its_scripts():
 def test_ow_lab_renders():
     html = build_html({})
     assert 'id="c-ow"' in html and "const OW = " in html
+
+
+def test_check_section_renders_with_verdicts():
+    res = {f"AUSDT|{s}|{h}": {"pick": "vwap", "gain": 0.1, "gain_se": 0.2, "p": 0.4}
+           for s in (0.001, 0.01, 0.05) for h in (600, 3600, 14400)}
+    res["AUSDT|verdict"] = "FAIL"
+    html = build_html({"check": {"ran": "2026-11-30T00:00:00Z", "results": res}})
+    assert 'id="c-check"' in html and "AUSDT: FAIL" in html

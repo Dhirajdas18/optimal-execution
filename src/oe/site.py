@@ -27,6 +27,8 @@ ACUI = (HERE / "ac-ui.js").read_text(encoding="utf-8")
 OWHTML = Template((HERE / "ow.html").read_text(encoding="utf-8"))
 OWJS = (HERE / "ow.js").read_text(encoding="utf-8")
 OWUI = (HERE / "ow-ui.js").read_text(encoding="utf-8")
+CHECK = Template((HERE / "check.html").read_text(encoding="utf-8"))
+CHECKJS = (HERE / "check.js").read_text(encoding="utf-8")
 REPO = "https://github.com/Dhirajdas18/optimal-execution"
 
 
@@ -62,7 +64,20 @@ def ac_section(d: dict) -> str:
     return ACHTML.substitute(acjs=ACJS, js=ACUI) + OWHTML.substitute(owjs=OWJS, owui=OWUI)
 
 
+def check_section(d: dict) -> str:
+    if "check" not in d:
+        return '<p class="note">The once-only check has not run yet.</p>'
+    c = d["check"]
+    syms = sorted({k.split("|")[0] for k in c["results"]})
+    verdicts = "; ".join(f"{s}: {c['results'][f'{s}|verdict']}" for s in syms)
+    symopts = "".join(f'<option value="{x}">{x}</option>' for x in syms)
+    return CHECK.substitute(ran=c["ran"], verdicts=verdicts, symopts=symopts,
+                            data=json.dumps(c), js=CHECKJS)
+
+
 SECTIONS = [
+    ("Once-only check", "Every schedule on real ticks, and the pick tested once on unseen days. "
+     "Research only, not investment advice.", check_section),
     ("Optimal schedules", "Almgren–Chriss and Obizhaeva–Wang, solved exactly in your browser. "
      "Research only, not investment advice.", ac_section),
     ("Simple schedules", "All at once, evenly over time, by volume, or by a share of volume: what "

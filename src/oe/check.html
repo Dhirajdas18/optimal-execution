@@ -1,0 +1,12 @@
+<h3 id="check">The once-only check on unseen days</h3>
+<p class="note">How to read it: on the 2023 days a schedule was picked for each size and time allowed (the one
+with the lowest average cost); the rule and the 2024 days were written down and pushed first, then the
+check ran once on 30 days of January to March 2024. Each bar is how much cheaper than TWAP the pick was,
+in bp (above zero = cheaper), with one standard error of the daily mean. The headline (1% of a day over
+an hour) passes only if the pick is cheaper with a one-sided p below 0.05. Own push stays modelled;
+prices, spreads and books are real. Ran $ran.</p>
+<p class="note"><strong>$verdicts</strong></p>
+<div class="calc"><div class="calc-controls"><label>Symbol <select id="ck-sym">$symopts</select></label></div></div>
+<div id="c-check" class="sim-chart" role="img" aria-label="Gain of the pre-registered pick over TWAP by size and time allowed, with standard errors"></div>
+<script id="oe-check" type="application/json">$data</script>
+<script>$js</script>

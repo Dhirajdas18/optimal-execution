@@ -96,9 +96,13 @@ def _job(j):
     return reduce_day(*j)
 
 
-def reduce_all(days_list=None, symbols=SYMBOLS, workers: int = 6) -> list[dict | None]:
-    """Every symbol-day, in parallel processes (parsing is CPU-bound); cached days are read back."""
+def reduce_all(days_list=None, symbols=SYMBOLS, workers: int | None = None) -> list[dict | None]:
+    """Every symbol-day, in parallel processes (parsing is CPU-bound); cached days are read back.
+    A busy day's quotes take several GB in memory per worker, so the default is 2 (OE_WORKERS)."""
+    import os
     from concurrent.futures import ProcessPoolExecutor
+
+    workers = workers or int(os.environ.get("OE_WORKERS", "2"))
 
     jobs = [(s, d) for s in symbols for d in (days_list or binance.sample_days())]
     with ProcessPoolExecutor(workers) as ex:
