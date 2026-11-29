@@ -20,7 +20,7 @@ explore the impact measurements and run the execution schedules with your own se
 - [x] Obizhaeva–Wang: a book that refills, and what it changes
 - [x] Every schedule on real ticks, and a once-only check on unseen days
 - [ ] A live paper executor on the exchange stream
-- [ ] When and how much the reference model should trade
+- [x] When and how much the reference model should trade
 
 ## Findings
 
@@ -176,6 +176,42 @@ prices, spreads and top-of-book sizes are real; book depth and our own push are 
   pre-registration's wording without changing the result: start times are drawn as a seeded fraction of
   the same range, and one random generator serves both symbols.
 
+### 7. A daily NSE stock model should fill at the next open, and only its slowest config holds its edge past ₹10 crore
+
+<a href="docs/img/nse_timing.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/nse_timing.png"><img src="docs/img/nse_timing.gif" alt="Average fill cost at the next day's open, VWAP and close against the signal day's close, for each of six configs of a daily NSE stock model"></picture></a>
+
+<a href="docs/img/capacity.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/capacity.png"><img src="docs/img/capacity.gif" alt="After-cost Sharpe against capital from 10 lakh to 100 crore rupees for each config, filled at the open and at VWAP, with the Nifty 50 Sharpe as a reference line"></picture></a>
+
+The reference model's six walk-forward configs (a 6-monthly momentum replica and five ridge or boosted-tree
+rankers rebalanced every 1 to 63 days) imply 50,627 buys and sells on NSE stocks from 2016-01-04 to
+2025-11-26. Each was priced at the next day's open, the day's VWAP (turnover ÷ volume) or the close,
+against the signal day's close, all split-adjusted. Each config's equal-weight book was then run at ₹10
+lakh to ₹100 crore with delivery charges (STT, stamp, exchange, SEBI, GST, DP fee) and a square-root
+price push of at least 5 bp on 21-day volatility and median daily value. The data and picks stay local;
+only the aggregates here are published.
+
+- **The open is cheapest:** over all fills the day's VWAP costs +5.7 ± 0.7 bp more than the open and
+  the close +7.8 ± 1.0 bp more (paired by trade date, ± one standard error).
+- **The gap comes from the fast configs:** the 1-day ranker pays +6.0 ± 0.8 bp more at VWAP and the
+  5-day one +5.7 ± 1.8; the slower configs show no clear difference (for example +0.3 ± 3.0 bp for the
+  21-day ridge ranker).
+- **Capacity, filled at the open, against the Nifty 50's Sharpe of 0.40 over the same years:** the
+  momentum replica stays above it up to ₹100 crore, where it is level (0.55 at ₹10 lakh, 0.40 at ₹100 crore); the
+  21-day boosted ranker drops below it at ₹10 crore (0.50, 0.42, 0.16); the 63-day and 5-day rankers at
+  ₹1 crore; the 21-day ridge ranker and the 1-day ranker are below it already at ₹10 lakh.
+- **Filling later shrinks capacity for the fast configs:** the 5-day ranker's Sharpe at ₹10 lakh falls
+  from 0.47 at the open to 0.24 at VWAP and 0.14 at the close; at VWAP or the close the 1-day ranker's
+  ₹10 lakh account is wiped out (the fixed DP fee per sell outruns a shrinking book).
+- **Without the 5 bp floor** (square root alone) the answers barely move: the same configs cross the
+  Nifty line at the same capitals.
+- **Cross-check:** with the reference model's own settings (open fills, the same cost rule, ₹10 lakh)
+  this simpler book gives CAGR within 2.2 points and Sharpe within 0.08 of its walk-forward on every
+  config (for example 18.1% against 16.8%, Sharpe 0.55 against 0.53, for the momentum replica); the
+  reference model buys whole shares and keeps a cash buffer.
+- **Not tested:** the price push is the same model at the open, VWAP and close (there is no NSE intraday
+  data here to tell them apart), so the timing result is about where the price goes, not about impact
+  differing by time of day.
+
 ## Quick start
 
 ```bash
@@ -185,7 +221,9 @@ uv run oe report schedules
 uv run oe report ac
 uv run oe report ow
 uv run oe report fitpick   # the 2023 picks; `check` ran once (runs/check.json), `checkview` reads it
-# topics: impact, schedules, ac, ow, fitpick, check, checkview
+uv run oe live --minutes 30   # paper orders on the live stream (nothing is sent); then `oe report live`
+OE_LAKE_DIR=... OE_PICKS=... uv run oe report nse   # needs a local daily NSE panel and the model's picks
+# topics: impact, schedules, ac, ow, fitpick, check, checkview, riskcheck, live, nse
 uv run python scripts/build_site.py  # site/index.html from docs/data
 uv run pytest
 ```
@@ -204,6 +242,11 @@ uv run pytest
   and closed form), the frontier; the browser version is checked against Python in node.
 - `src/oe/ow.py`, `ow.js`: Obizhaeva–Wang (2013): the block-rate-block plan, net costs of the optimal and
   even plans, the saving, and a direct simulation of the paper's book.
+- `src/oe/live.py`: the live paper executor: per-second rows built in exchange time once both streams pass
+  them, each parent priced with `execution.run_order`, the recorded stream replayed offline; no account
+  or order code.
+- `src/oe/nse.py`: fills implied by a daily model's picks, their cost at the open, VWAP and close, and an
+  equal-weight book at any capital with NSE delivery charges and a square-root price push.
 - `src/oe/reports.py`, `plots.py`, `site.py`: report numbers and charts, chart style, the lab page.
 - Conventions: costs in basis points of the arrival mid; a trade's quote is the last one stamped strictly
   before it; sizes in USDT notional; times are Binance's matching-engine times (UTC).

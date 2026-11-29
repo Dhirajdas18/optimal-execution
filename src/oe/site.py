@@ -29,6 +29,8 @@ OWJS = (HERE / "ow.js").read_text(encoding="utf-8")
 OWUI = (HERE / "ow-ui.js").read_text(encoding="utf-8")
 CHECK = Template((HERE / "check.html").read_text(encoding="utf-8"))
 CHECKJS = (HERE / "check.js").read_text(encoding="utf-8")
+NSEHTML = Template((HERE / "nse.html").read_text(encoding="utf-8"))
+NSEJS = (HERE / "nse.js").read_text(encoding="utf-8")
 REPO = "https://github.com/Dhirajdas18/optimal-execution"
 
 
@@ -82,7 +84,27 @@ def check_section(d: dict) -> str:
                             data=json.dumps(c), js=CHECKJS)
 
 
+def nse_section(d: dict) -> str:
+    if "nse" not in d:
+        return '<p class="note">The NSE study has not run yet.</p>'
+    n = d["nse"]
+    allr = next(r for r in n["timing"] if r["config"] == "all")
+    rows = [r for r in n["timing"] if r["config"] != "all"]
+    headline = (f"All configs: the open is cheapest; the day's VWAP costs "
+                f"{allr['vwap_minus_open']:+.1f} ± {allr['vwap_minus_open_se']:.1f} bp more and "
+                f"the close {allr['close_minus_open']:+.1f} ± {allr['close_minus_open_se']:.1f} bp "
+                "more (± one standard error).")
+    cfgopts = "".join(f'<option value="{r["config"]}">{r["config"].split(" (")[0]}</option>'
+                      for r in rows)
+    nifty = f"Sharpe {n['nifty']['sharpe']:.2f}"
+    return NSEHTML.substitute(fills=f"{allr['fills']:,}", headline=headline, cfgopts=cfgopts,
+                              nifty=nifty, data=json.dumps(n), js=NSEJS)
+
+
 SECTIONS = [
+    ("When and how much", "The cost of filling a daily NSE stock model's picks at the open, the "
+     "day's VWAP or the close, and the capital it can run before costs eat its edge. Research "
+     "only, not investment advice.", nse_section),
     ("Once-only check", "Every schedule on real ticks, and the pick tested once on unseen days. "
      "Research only, not investment advice.", check_section),
     ("Optimal schedules", "Almgren–Chriss and Obizhaeva–Wang, solved exactly in your browser. "

@@ -948,10 +948,12 @@ def nse_report(out: Path) -> dict:
                     perf = nse.perf(nse.simulate(c, p, fill, cap, model))
                     cap_rows.append({"config": cfg, "fill": fill, "capital": cap, "model": model,
                                      **perf})
-        flat = nse.perf(nse.simulate(c, p, "open", 1e6, "flat"))
-        pr[f"check {cfg}: open, flat 5 bp, ₹10 lakh"] = (f"CAGR {flat['cagr']:+.1%}, Sharpe "
-                                                      f"{flat['sharpe']:.2f}")
     cap = pd.DataFrame(cap_rows)
+    for cfg in configs:  # as the model's own walk-forward: open, max(5 bp, √), ₹10 lakh
+        x = cap[(cap["config"] == cfg) & (cap["fill"] == "open") & (cap["model"] == "max")
+                & (cap["capital"] == 1e6)].iloc[0]
+        pr[f"check {cfg}: open, max(5 bp, square root), ₹10 lakh"] = (
+            f"CAGR {x['cagr']:+.1%}, Sharpe {x['sharpe']:.2f}")
     for cfg in configs:
         for fill in nse.FILLS:
             r = cap[(cap["config"] == cfg) & (cap["fill"] == fill) & (cap["model"] == "max")]
@@ -1006,10 +1008,13 @@ def _nse_charts(out: Path, timing_rows: list, cap: pd.DataFrame, nifty: dict) ->
             r = cap[(cap["config"] == cfg) & (cap["fill"] == fill) & (cap["model"] == "max")]
             ax.plot(r["capital"] / 1e7, r["sharpe"], ls, color=c[i % len(c)], lw=2, marker="o",
                     ms=4, label=cfg.split(" (")[0] if fill == "open" else None)
-    ax.axhline(nifty["sharpe"], color=plots.MUTED, lw=1, ls=":")
-    ax.text(0.1, nifty["sharpe"] + 0.02, "Nifty 50", color=plots.TEXT_2, fontsize=9)
+    ax.axhline(nifty["sharpe"], color=plots.TEXT_2, lw=1.2, ls=":",
+               label=f"Nifty 50 (Sharpe {nifty['sharpe']:.2f})")
     ax.set_xscale("log")
-    ax.set_xlabel("capital (₹ crore, log scale); solid: open fills, dashed: VWAP fills")
+    caps = [c / 1e7 for c in CAPITALS]
+    ax.set_xticks(caps, [f"{c:g}" for c in caps])
+    ax.minorticks_off()
+    ax.set_xlabel("capital (₹ crore, log scale); solid: open fills, dashed: day's VWAP fills")
     ax.set_ylabel("after-cost Sharpe")
     ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3)
     ax.set_title("How much capital before costs eat the edge", loc="left")
