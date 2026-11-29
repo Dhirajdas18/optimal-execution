@@ -24,7 +24,9 @@ def cost_even(X: float, T: float, rho: float, q: float, lam: float) -> float:
     """Even trading over T: J̃CM = (λ/2)X² + κ(ρT − 1 + e^(−ρT))/(ρT)²·X²."""
     kappa = 1 / q - lam
     rt = rho * T
-    return 0.5 * lam * X**2 + kappa * (rt - 1 + np.exp(-rt)) / rt**2 * X**2
+    # (ρT − 1 + e^(−ρT))/(ρT)² cancels badly for small ρT: use its series there
+    f = 0.5 - rt / 6 + rt**2 / 24 - rt**3 / 120 if rt < 1e-3 else (rt - 1 + np.exp(-rt)) / rt**2
+    return 0.5 * lam * X**2 + kappa * f * X**2
 
 
 def saving(X: float, T: float, rho: float, q: float, lam: float) -> float:

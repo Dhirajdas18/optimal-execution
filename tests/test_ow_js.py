@@ -35,3 +35,10 @@ def test_js_matches_python_on_seeded_cases():
                                        rel=1e-9)
         assert j["e"] == pytest.approx(ow.cost_even(c["X"], c["T"], c["rho"], c["q"], c["lam"]),
                                        rel=1e-9)
+
+
+def test_js_saving_stable_for_tiny_resilience():
+    out = subprocess.run(["node", "-"], capture_output=True, text=True, check=True, input=(
+        f"const OW = require({json.dumps(str(LAB))});"
+        "console.log(JSON.stringify(OW.saving(1e5, 1, 1e-8, 5000, 0)));"))
+    assert abs(json.loads(out.stdout)) < 1e-6

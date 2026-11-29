@@ -44,3 +44,9 @@ def test_simulator_children_put_blocks_at_both_ends():
     x = reports.ow_children(1000.0, 10, 0.1)  # ρT = 1: blocks of 1000/3
     assert x[0] == pytest.approx(1000 / 3) and x[-1] == pytest.approx(1000 / 3)
     assert x.sum() == pytest.approx(1000.0) and np.allclose(x[1:-1], x[1])
+
+
+def test_even_cost_is_stable_for_tiny_resilience():
+    # ρT → 0: the transient part never decays, so even trading costs κX²/2 and the saving → 0
+    assert ow.saving(X, T, 1e-8, Q, 0.0) == pytest.approx(0.0, abs=1e-6)
+    assert ow.cost_even(X, T, 1e-8, Q, 0.0) == pytest.approx(X**2 / Q / 2, rel=1e-6)

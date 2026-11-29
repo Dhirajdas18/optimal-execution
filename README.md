@@ -114,7 +114,7 @@ cost side is the impact model of finding 2, not the market; only the risk side u
   κT = 8; its steady-push shortcut doesn't hold when the fade is long next to the horizon (topic 4's
   model handles that).
 
-### 4. Here the book refills in seconds, so Obizhaeva–Wang's plan is TWAP, and on the thin contract its blocks cost more
+### 4. On BTC and ETH the push fades in seconds, so Obizhaeva–Wang's plan is TWAP; on the thin contract its blocks cost more than it expects
 
 <a href="docs/img/ow.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/ow.png"><img src="docs/img/ow.gif" alt="Expected cost of TWAP, Almgren-Chriss and Obizhaeva-Wang schedules for an order worth 1% of a day, per symbol and time allowed"></picture></a>
 
@@ -124,21 +124,23 @@ from the paper and checked on its Tables 1 and 2 (for example a 25,000-unit bloc
 ρ = 2), with a direct simulation of the paper's book matching its formulas and a browser version that
 matches Python in CI. Each order day's own-impact model (finding 2) gives the inputs: depth from the
 1-second rate, the permanent share, and ρ = 1 / the fade time. The plan, TWAP and Almgren–Chriss at
-κT = 8 then run through the simulator on the 288 orders worth 1% of a day.
+κT = 8 are priced both in the model's own book and in the simulator (whose book walk uses the
+depth snapshots), on the 288 orders worth 1% of a day.
 
-- **On BTC and ETH the plan is TWAP:** the fade takes 17.0 s (BTCUSDT) and 8.8 s (ETHUSDT) in finding 1,
-  so ρT is 35.9
-  and 73.5 even over 10 minutes and each end block is 2.6% and 1.3% of the order; the model predicts a
-  0.1% saving, and the simulator gives 34.77 against TWAP's 34.79 bp (BTCUSDT, 10 minutes).
-- **On TRBUSDT over 10 minutes it predicts a saving the book can't deliver:** ρT is 3.3, the end blocks
-  are 18.9% each and the model expects a 5.7% saving, but in the simulator the plan costs 93.44 bp
-  against TWAP's 84.16, because its blocks walk the real, thinner book (25.88 bp against 2.50). Its own
-  push is lower (67.56 against 81.66 bp), the part the model sees.
+- **On BTC and ETH the plan is TWAP:** the push fades in about 17 s (BTCUSDT) and 9 s (ETHUSDT) in
+  finding 1; with each day's fade from the other days, the median ρT is 35.9 and 73.5 even over 10
+  minutes and each end block is 2.6% and 1.3% of the order. The model predicts a 0.1% saving; the
+  simulator gives 34.77 against TWAP's 34.79 bp (BTCUSDT, 10 minutes).
+- **On TRBUSDT over 10 minutes the saving holds in the model's book but not on the real one:** ρT is
+  3.3 and the end blocks are 18.9% each. In the model's own book the plan costs 77.11 bp against TWAP's
+  81.67 (the predicted 5.7% saving); in the simulator 93.44 against 84.16, because the depth snapshots
+  show a thinner book than the model's, so its blocks walk further (25.88 bp against 2.50).
 - **Over 1 hour or more it is TWAP everywhere:** 54.87 against 54.49 bp on TRBUSDT (1 hour), 48.08
   against 48.07 (4 hours).
-- **Almgren–Chriss's urgency is the bigger lever:** at κT = 8 the risk falls to 3.2, 7.8 and 21.6 bp on
-  BTCUSDT (10 minutes, 1 hour, 4 hours) against TWAP's 7.5, 24.1 and 59.4, which no resilience-based plan
-  changes here.
+- **Urgency moves the outcome more than resilience does:** Almgren–Chriss at κT = 8 cuts the risk to 3.2,
+  7.8 and 21.6 bp on BTCUSDT (10 minutes, 1 hour, 4 hours) against TWAP's 7.5, 24.1 and 59.4, for 36.26,
+  34.58 and 34.29 bp of cost against 34.79, 34.29 and 34.21; on TRBUSDT over 10 minutes it costs 109.11
+  against 84.16.
 
 ## Quick start
 

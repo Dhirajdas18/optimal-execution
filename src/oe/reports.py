@@ -490,12 +490,16 @@ def ow_report(out: Path) -> dict:
                                  "ac8": ac.trades(ac.trajectory(q, float(h), h, 8 / h)),
                                  "ow": ow_children(q, h, w["rho"])}
                         pred = ow.saving(q, float(h), w["rho"], w["q"], w["lam"])
+                        secs = np.arange(h, dtype=float)
                         for name, x in plans.items():
                             r = execution.run_order(sec, int(side), q, int(st), x, par[d])
+                            # the same pieces priced in OW's own block book (bp of the order)
+                            own_world = ow.cost(x, secs, w["rho"], w["q"], w["lam"]) / q
                             rows.append({"symbol": sym, "horizon": h, "plan": name,
                                          "expected": r["book"] + r["impact"], "drift": r["drift"],
                                          "book": r["book"], "impact": r["impact"],
-                                         "ow_saving": pred, "rho_T": w["rho"] * h,
+                                         "ow_saving": pred, "ow_world": own_world,
+                                         "rho_T": w["rho"] * h,
                                          "block_share": 1 / (w["rho"] * h + 2)})
     df = pd.DataFrame(rows)
     if df["expected"].isna().any():
@@ -503,6 +507,7 @@ def ow_report(out: Path) -> dict:
     g = df.groupby(["symbol", "horizon", "plan"]).agg(
         expected=("expected", "mean"), risk=("drift", "std"), book=("book", "mean"),
         impact=("impact", "mean"), ow_saving=("ow_saving", "mean"), rho_T=("rho_T", "median"),
+        ow_world=("ow_world", "mean"),
         block=("block_share", "median"), n=("expected", "size")).reset_index()
     pr = {"orders": f"{int(g['n'].iloc[0]) * len(days.SYMBOLS)} parent orders worth 1% of a day"}
     for sym in days.SYMBOLS:
@@ -510,8 +515,10 @@ def ow_report(out: Path) -> dict:
             c = g[(g["symbol"] == sym) & (g["horizon"] == h)].set_index("plan")
             tw, o = c.loc["twap"], c.loc["ow"]
             pr[f"{sym} {h // 60} min"] = (
-                f"ρT {tw['rho_T']:.1f}, OW end blocks {o['block']:.1%} each; OW predicts "
-                f"{tw['ow_saving']:.1%} saving over TWAP; simulated expected cost TWAP "
+                f"ρT (median of days) {tw['rho_T']:.1f}, OW end blocks {o['block']:.1%} each; OW "
+                f"predicts {tw['ow_saving']:.1%} saving over TWAP; in OW's own book TWAP "
+                f"{tw['ow_world']:.2f}, AC κT=8 {c.loc['ac8', 'ow_world']:.2f}, OW "
+                f"{o['ow_world']:.2f} bp; simulated expected cost TWAP "
                 f"{tw['expected']:.2f}, AC κT=8 {c.loc['ac8', 'expected']:.2f}, "
                 f"OW {o['expected']:.2f} bp "
                 f"(book OW {o['book']:.2f} vs TWAP {tw['book']:.2f}; own push OW "

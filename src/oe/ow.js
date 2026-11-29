@@ -4,7 +4,9 @@ const OW = (() => {
   const costOptimal = (X, T, rho, q, lam) => 0.5 * lam * X * X + ((1 / q - lam) * X * X) / (rho * T + 2);
   function costEven(X, T, rho, q, lam) {
     const rt = rho * T;
-    return 0.5 * lam * X * X + ((1 / q - lam) * (rt - 1 + Math.exp(-rt)) * X * X) / (rt * rt);
+    // (ρT − 1 + e^(−ρT))/(ρT)² cancels badly for small ρT: use its series there
+    const f = rt < 1e-3 ? 0.5 - rt / 6 + (rt * rt) / 24 - (rt * rt * rt) / 120 : (rt - 1 + Math.exp(-rt)) / (rt * rt);
+    return 0.5 * lam * X * X + (1 / q - lam) * f * X * X;
   }
   const saving = (X, T, rho, q, lam) => { const cm = costEven(X, T, rho, q, lam); return (cm - costOptimal(X, T, rho, q, lam)) / cm; };
   // Inputs the lab accepts: positive X, T, ρ, q, and 0 ≤ λ ≤ 1/q.
