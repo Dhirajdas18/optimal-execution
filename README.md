@@ -17,7 +17,7 @@ explore the impact measurements and run the execution schedules with your own se
 - [x] What a large order faces: price impact, its decay, intraday volume and book depth
 - [x] The simple schedules: all at once, TWAP, VWAP, participation of volume
 - [x] Almgren–Chriss from scratch: the cost–risk frontier
-- [ ] Obizhaeva–Wang: a book that refills, and what it changes
+- [x] Obizhaeva–Wang: a book that refills, and what it changes
 - [ ] Every schedule on real ticks, and a once-only check on unseen days
 - [ ] A live paper executor on the exchange stream
 - [ ] When and how much the reference model should trade
@@ -114,6 +114,32 @@ cost side is the impact model of finding 2, not the market; only the risk side u
   κT = 8; its steady-push shortcut doesn't hold when the fade is long next to the horizon (topic 4's
   model handles that).
 
+### 4. Here the book refills in seconds, so Obizhaeva–Wang's plan is TWAP, and on the thin contract its blocks cost more
+
+<a href="docs/img/ow.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/ow.png"><img src="docs/img/ow.gif" alt="Expected cost of TWAP, Almgren-Chriss and Obizhaeva-Wang schedules for an order worth 1% of a day, per symbol and time allowed"></picture></a>
+
+Obizhaeva and Wang (2013) model a book of fixed depth that refills at a rate ρ after each trade; the best
+plan is then a block at the start, a steady rate, and a block at the end, each block X/(ρT + 2). Built
+from the paper and checked on its Tables 1 and 2 (for example a 25,000-unit block and a 4.32% saving at
+ρ = 2), with a direct simulation of the paper's book matching its formulas and a browser version that
+matches Python in CI. Each order day's own-impact model (finding 2) gives the inputs: depth from the
+1-second rate, the permanent share, and ρ = 1 / the fade time. The plan, TWAP and Almgren–Chriss at
+κT = 8 then run through the simulator on the 288 orders worth 1% of a day.
+
+- **On BTC and ETH the plan is TWAP:** the fade takes 17.0 s (BTCUSDT) and 8.8 s (ETHUSDT) in finding 1,
+  so ρT is 35.9
+  and 73.5 even over 10 minutes and each end block is 2.6% and 1.3% of the order; the model predicts a
+  0.1% saving, and the simulator gives 34.77 against TWAP's 34.79 bp (BTCUSDT, 10 minutes).
+- **On TRBUSDT over 10 minutes it predicts a saving the book can't deliver:** ρT is 3.3, the end blocks
+  are 18.9% each and the model expects a 5.7% saving, but in the simulator the plan costs 93.44 bp
+  against TWAP's 84.16, because its blocks walk the real, thinner book (25.88 bp against 2.50). Its own
+  push is lower (67.56 against 81.66 bp), the part the model sees.
+- **Over 1 hour or more it is TWAP everywhere:** 54.87 against 54.49 bp on TRBUSDT (1 hour), 48.08
+  against 48.07 (4 hours).
+- **Almgren–Chriss's urgency is the bigger lever:** at κT = 8 the risk falls to 3.2, 7.8 and 21.6 bp on
+  BTCUSDT (10 minutes, 1 hour, 4 hours) against TWAP's 7.5, 24.1 and 59.4, which no resilience-based plan
+  changes here.
+
 ## Quick start
 
 ```bash
@@ -121,7 +147,8 @@ uv sync
 uv run oe report impact   # downloads the sample days into OE_DATA_DIR (default data/binance)
 uv run oe report schedules
 uv run oe report ac
-# topics: impact, schedules, ac
+uv run oe report ow
+# topics: impact, schedules, ac, ow
 uv run python scripts/build_site.py  # site/index.html from docs/data
 uv run pytest
 ```
@@ -138,6 +165,8 @@ uv run pytest
   earlier pieces' push with its decay, the market's own move apart; TWAP, VWAP, POV and all at once.
 - `src/oe/ac.py`, `ac.js`: Almgren–Chriss (2000): κ, the sinh schedule, expected cost and variance (sums
   and closed form), the frontier; the browser version is checked against Python in node.
+- `src/oe/ow.py`, `ow.js`: Obizhaeva–Wang (2013): the block-rate-block plan, net costs of the optimal and
+  even plans, the saving, and a direct simulation of the paper's book.
 - `src/oe/reports.py`, `plots.py`, `site.py`: report numbers and charts, chart style, the lab page.
 - Conventions: costs in basis points of the arrival mid; a trade's quote is the last one stamped strictly
   before it; sizes in USDT notional; times are Binance's matching-engine times (UTC).

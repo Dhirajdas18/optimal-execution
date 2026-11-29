@@ -36,3 +36,11 @@ def test_direct_simulation_matches_both_closed_forms():
 def test_limits_of_resilience():
     assert ow.schedule(X, T, 1e9)["x0"] < 1e-3 * X
     assert ow.schedule(X, T, 1e-9)["x0"] == pytest.approx(X / 2, rel=1e-6)
+
+
+def test_simulator_children_put_blocks_at_both_ends():
+    from oe import reports
+
+    x = reports.ow_children(1000.0, 10, 0.1)  # ρT = 1: blocks of 1000/3
+    assert x[0] == pytest.approx(1000 / 3) and x[-1] == pytest.approx(1000 / 3)
+    assert x.sum() == pytest.approx(1000.0) and np.allclose(x[1:-1], x[1])

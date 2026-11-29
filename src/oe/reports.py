@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from oe import ac, binance, days, execution, impact, plots
+from oe import ac, binance, days, execution, impact, ow, plots
 
 DOCS = Path("docs/data")
 WINDOWS_S = (1, 10, 60, 300, 3600)
@@ -446,5 +446,101 @@ def _ac_chart(out: Path, g: pd.DataFrame) -> None:
     plots.save(fig, out, "ac_frontier")
 
 
+def ow_params(p: dict) -> dict:
+    """Obizhaeva–Wang inputs in bp and USDT from the simulator's own-impact model (stated mapping):
+    total push per unit 1/q = λ/ADV, permanent λ_ow = g∞/q, resilience ρ = 1/T (oe/01's fade)."""
+    q = p["adv"] / p["lam"]
+    return {"q": q, "lam": p["g_inf"] / q, "rho": 1 / p["T"]}
+
+
+def ow_children(q_total: float, n: int, rho: float) -> np.ndarray:
+    """OW's schedule in one-second steps: the start block in the first second, the end block in
+    the last, the rest evenly in between."""
+    b = ow.schedule(q_total, float(n), rho)["x0"]
+    x = np.zeros(n)
+    x[1:-1] = (q_total - 2 * b) / (n - 2)
+    x[0] += b
+    x[-1] += b
+    return x
+
+
+def ow_report(out: Path) -> dict:
+    """OW on the 288 orders (1% of a day): its own predicted saving over TWAP, and TWAP, AC κT = 8
+    and OW run through the simulator (expected cost and risk)."""
+    sample = binance.sample_days()
+    rng = np.random.default_rng(SCHED_SEED)
+    rows = []
+    for sym in days.SYMBOLS:
+        info = {d: days.reduce_day(sym, d) for d in sample}
+        dl = [d for d in sample if info[d]]
+        par = _loo_params(sym, dl, info)
+        for d in dl:
+            sec = days.load_seconds(sym, d).ffill()
+            first = int(np.argmax(np.isfinite(sec["mid"].to_numpy())))
+            starts = rng.integers(first, 86_400 - max(HORIZONS_S), STARTS_PER_DAY)
+            sides = rng.choice([-1, 1], STARTS_PER_DAY)
+            w = ow_params(par[d])
+            for st, side in zip(starts, sides, strict=True):
+                for size in SIZES:
+                    q = size * par[d]["adv"]
+                    for h in HORIZONS_S:
+                        if size != 0.01:
+                            continue
+                        plans = {"twap": execution.schedule_twap(h, q),
+                                 "ac8": ac.trades(ac.trajectory(q, float(h), h, 8 / h)),
+                                 "ow": ow_children(q, h, w["rho"])}
+                        pred = ow.saving(q, float(h), w["rho"], w["q"], w["lam"])
+                        for name, x in plans.items():
+                            r = execution.run_order(sec, int(side), q, int(st), x, par[d])
+                            rows.append({"symbol": sym, "horizon": h, "plan": name,
+                                         "expected": r["book"] + r["impact"], "drift": r["drift"],
+                                         "book": r["book"], "impact": r["impact"],
+                                         "ow_saving": pred, "rho_T": w["rho"] * h,
+                                         "block_share": 1 / (w["rho"] * h + 2)})
+    df = pd.DataFrame(rows)
+    if df["expected"].isna().any():
+        raise ValueError("an order has no cost (missing mid)")
+    g = df.groupby(["symbol", "horizon", "plan"]).agg(
+        expected=("expected", "mean"), risk=("drift", "std"), book=("book", "mean"),
+        impact=("impact", "mean"), ow_saving=("ow_saving", "mean"), rho_T=("rho_T", "median"),
+        block=("block_share", "median"), n=("expected", "size")).reset_index()
+    pr = {"orders": f"{int(g['n'].iloc[0]) * len(days.SYMBOLS)} parent orders worth 1% of a day"}
+    for sym in days.SYMBOLS:
+        for h in HORIZONS_S:
+            c = g[(g["symbol"] == sym) & (g["horizon"] == h)].set_index("plan")
+            tw, o = c.loc["twap"], c.loc["ow"]
+            pr[f"{sym} {h // 60} min"] = (
+                f"ρT {tw['rho_T']:.1f}, OW end blocks {o['block']:.1%} each; OW predicts "
+                f"{tw['ow_saving']:.1%} saving over TWAP; simulated expected cost TWAP "
+                f"{tw['expected']:.2f}, AC κT=8 {c.loc['ac8', 'expected']:.2f}, "
+                f"OW {o['expected']:.2f} bp "
+                f"(book OW {o['book']:.2f} vs TWAP {tw['book']:.2f}; own push OW "
+                f"{o['impact']:.2f} vs TWAP {tw['impact']:.2f}); risk TWAP {tw['risk']:.1f}, "
+                f"AC {c.loc['ac8', 'risk']:.1f}, OW {o['risk']:.1f}")
+    DOCS.mkdir(parents=True, exist_ok=True)
+    (DOCS / "ow.json").write_text(json.dumps(_nulls({"rows": g.to_dict("records")})))
+    _ow_chart(out, g)
+    return pr
+
+
+def _ow_chart(out: Path, g: pd.DataFrame) -> None:
+    c = plots.SERIES
+    names = {"twap": "TWAP", "ac8": "Almgren–Chriss κT = 8", "ow": "Obizhaeva–Wang"}
+    fig, axes = plt.subplots(1, 3, figsize=(11, 4))
+    for ax, sym in zip(axes, days.SYMBOLS, strict=True):
+        x = np.arange(len(HORIZONS_S))
+        for i, k in enumerate(names):
+            r = g[(g["symbol"] == sym) & (g["plan"] == k)].sort_values("horizon")
+            ax.bar(x + (i - 1) * 0.26, r["expected"], 0.26, color=c[i], label=names[k])
+        ax.set_xticks(x, ["10 min", "1 h", "4 h"])
+        ax.set_title(sym, loc="left", fontsize=10)
+    axes[0].set_ylabel("expected cost of 1% of a day (bp)")
+    axes[1].legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1),
+                   ncol=3)
+    fig.suptitle("Expected cost by schedule in the simulator (book + own push)", x=0.01, ha="left")
+    fig.tight_layout()
+    plots.save(fig, out, "ow")
+
+
 REPORTS: dict = {"impact": impact_report, "schedules": schedules_report,
-                 "ac": ac_report}
+                 "ac": ac_report, "ow": ow_report}

@@ -24,6 +24,9 @@ SCHEDJS = (HERE / "schedules.js").read_text(encoding="utf-8")
 ACHTML = Template((HERE / "ac.html").read_text(encoding="utf-8"))
 ACJS = (HERE / "ac.js").read_text(encoding="utf-8")
 ACUI = (HERE / "ac-ui.js").read_text(encoding="utf-8")
+OWHTML = Template((HERE / "ow.html").read_text(encoding="utf-8"))
+OWJS = (HERE / "ow.js").read_text(encoding="utf-8")
+OWUI = (HERE / "ow-ui.js").read_text(encoding="utf-8")
 REPO = "https://github.com/Dhirajdas18/optimal-execution"
 
 
@@ -56,12 +59,12 @@ def schedules_section(d: dict) -> str:
 
 
 def ac_section(d: dict) -> str:
-    return ACHTML.substitute(acjs=ACJS, js=ACUI)
+    return ACHTML.substitute(acjs=ACJS, js=ACUI) + OWHTML.substitute(owjs=OWJS, owui=OWUI)
 
 
 SECTIONS = [
-    ("Almgren–Chriss", "The cost-against-risk schedule, solved exactly, in your browser; and how "
-     "it fares on Binance futures ticks. Research only, not investment advice.", ac_section),
+    ("Optimal schedules", "Almgren–Chriss and Obizhaeva–Wang, solved exactly in your browser. "
+     "Research only, not investment advice.", ac_section),
     ("Simple schedules", "All at once, evenly over time, by volume, or by a share of volume: what "
      "each costs on Binance futures ticks. Research only, not investment advice.",
      schedules_section),

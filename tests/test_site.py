@@ -37,3 +37,8 @@ def test_ac_lab_renders_with_its_scripts():
     html = build_html({})
     assert 'id="c-ac-traj"' in html and 'id="c-ac-front"' in html and "$50 stock" in html
     assert "const AC = " in html
+
+
+def test_ow_lab_renders():
+    html = build_html({})
+    assert 'id="c-ow"' in html and "const OW = " in html
