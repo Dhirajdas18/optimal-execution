@@ -59,30 +59,31 @@ times over.
 - **Depth is thin next to a day's trading:** within 1% of the mid sit 103.9M USDT (BTCUSDT), 43.0M
   (ETHUSDT) and 0.4M (TRBUSDT) on a median snapshot, 1.1%, 1.0% and 0.2% of a median day's traded value.
 
-### 2. Taking longer cuts the cost of a big order only a little, and adds a lot of risk
+### 2. In the model, splitting a big order pays, but taking longer mostly adds risk
 
-<a href="docs/img/schedules.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/schedules.png"><img src="docs/img/schedules.gif" alt="Mean cost of an order worth 1% of a day's value by schedule and time allowed, per symbol"></picture></a>
+<a href="docs/img/schedules.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/schedules.png"><img src="docs/img/schedules.gif" alt="Expected cost of an order worth 1% of a day's value by schedule and time allowed, per symbol, with the market move's spread"></picture></a>
 
-288 parent orders (6 seeded starts a day on the 16 days of finding 1, random buy or sell) worth 0.1%,
-1% or 5% of a median day's traded value, each finished within 10 minutes, 1 hour or 4 hours by every
-schedule: all at once, TWAP (evenly over time), VWAP (by the volume curve of the other days), POV
-(5% or 20% of what the market traded in the previous second). One decision a second; each piece pays the
-spread and walks a linear book whose depth comes from the other days; our earlier pieces push the mid by
-the 1-second rate of finding 1 with its measured decay (fitted on the other 15 days); the market's own
-move is kept apart. Cost is against the mid when the order arrived, in bp.
+288 parent orders (6 seeded starts a day on the 16 days of finding 1, after each day's first quote;
+random buy or sell) worth 0.1%, 1% or 5% of a median day's traded value, each finished within 10
+minutes, 1 hour or 4 hours by every schedule: all at once, TWAP (evenly over time), VWAP (by the volume
+curve of the other days), POV (5% or 20% of what the market traded in the previous second). One decision
+a second; each piece pays the spread and walks a linear book (depth from the other days, assumed to
+refill every second; topic 4 drops that); our earlier pieces push the mid by the 1-second rate of finding
+1 with its measured decay (fitted on the other 15 days). Expected cost = spread and book + own push, in
+bp of the arrival mid; the market's own move averages zero and is shown as risk (its spread).
 
-- **All at once is costly for big orders:** 1% of a day sent in one go costs 52.20 bp (BTCUSDT), 61.47
-  (ETHUSDT) and 324.78 (TRBUSDT) walking the book; 0.1% costs 4.91, 5.81 and 33.61.
-- **Spreading it out costs less, but taking longer helps little:** TWAP for 1% of a BTCUSDT day costs
-  33.77 bp over 10 minutes, 29.29 over 1 hour and 21.14 over 4 hours, while the spread of outcomes grows
-  from 8.1 to 24.1 to 57.9 bp. In the model most of the push stays (finding 1), so slowing down can't
-  avoid it; the market's own move becomes the main risk.
-- **VWAP is TWAP here:** 33.80, 29.33 and 20.80 bp for the same orders; within 4 hours the volume curve
-  hardly changes.
-- **POV often doesn't finish:** at 5% of the market it completes 21% of a 1%-of-a-day BTCUSDT order in
+- **All at once is costly for big orders:** 1% of a day in one go costs 52.19 bp (BTCUSDT), 61.52
+  (ETHUSDT) and 326.21 (TRBUSDT) walking the book; TWAP over 10 minutes 34.79, 34.83 and 84.16.
+- **Taking longer barely lowers the expected cost on BTC and ETH, and multiplies the risk:** TWAP for 1%
+  of a BTCUSDT day expects 34.79 bp over 10 minutes, 34.29 over 1 hour and 34.21 over 4 hours, while the
+  market's move spreads ±7.5, ±24.1 and ±59.4 bp. This follows from the model: most of the push stays
+  (finding 1) and the rest fades within seconds. On TRBUSDT, whose push fades over minutes, time helps:
+  84.16, 54.49 and 48.07 bp.
+- **VWAP is TWAP here:** 34.79, 34.29 and 34.21 bp for the same BTCUSDT orders.
+- **POV often doesn't finish:** at 5% of the market it completes 22% of a 1%-of-a-day BTCUSDT order in
   an hour; its cost covers only what it traded, so it is not compared like for like.
 - **The answer rests on the own-impact rate:** halving or doubling it moves the 1-hour TWAP cost for 1%
-  of a BTCUSDT day from 29.29 to 12.16 or 63.56 bp. The rate measures everyone's flow, so our own push may
+  of a BTCUSDT day from 34.29 to 17.15 or 68.55 bp. The rate measures everyone's flow, so our own push may
   be smaller, and recorded prices can't show it: no past price reacted to these orders.
 
 ## Quick start

@@ -3,13 +3,14 @@
 value, finished within a set time. All at once sends it in one go; TWAP splits it evenly over the
 time; VWAP splits it by the usual volume curve; POV takes a fixed share of what the market trades each
 second (and may not finish). Cost is against the price when the order arrived, in bp: the spread and book
-paid, the push of our own earlier pieces (modelled, since past prices never reacted to us), and the
-market's own move. Each of the $orders orders runs every schedule; a POV point is left out
+paid and the push of our own earlier pieces (modelled, since past prices never reacted to us) make
+the expected cost; the market's own move averages zero but makes the outcome uncertain (risk). The book
+is assumed to refill every second. Each of the $orders orders runs every schedule; a POV point is left out
 where it finished less than 95% of the order, since its cost covers only the part it traded.</p>
 <div class="calc"><div class="calc-controls">
 <label>Symbol <select id="sc-sym">$symopts</select></label>
 <label>Size <select id="sc-size">$sizeopts</select></label>
-<label>Show <select id="sc-what"><option value="cost">Mean cost</option><option value="sd">Spread of cost (risk)</option>
+<label>Show <select id="sc-what"><option value="expected">Expected cost</option><option value="drift_sd">Risk (spread of the market's move)</option>
 <option value="split">Cost split (1 hour)</option></select></label></div></div>
 <div id="c-schedules" class="sim-chart" role="img" aria-label="Cost or risk of each schedule by horizon"></div>
 <script id="oe-schedules" type="application/json">$data</script>

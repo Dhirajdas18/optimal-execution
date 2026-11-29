@@ -16,7 +16,9 @@ BUCKET_S = 1800
 
 def fill_cost(x: float, half_spread_bp: float, top_value: float, density: float) -> float:
     """Average cost (bp) of a market order of value x: the touch for up to `top_value`, then a
-    linear book with `density` value per bp."""
+    linear book with `density` value per bp. The book is taken as refilled every second (no memory
+    of our earlier pieces beyond the own-impact term; oe/04 relaxes this). shortcut: density comes
+    from cumulative depth from the mid, which includes the touch, so walking is slightly cheap."""
     if x <= 0:
         return 0.0
     if x <= top_value or not (np.isfinite(density) and density > 0):

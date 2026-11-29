@@ -28,10 +28,10 @@
       return;
     }
     Plotly.react("c-schedules", D.schedules.map((k, i) => ({ type: "scatter", mode: "lines+markers", name: names[k],
-      x: rows(k).map((r) => hl(r.horizon)), y: rows(k).map((r) => (r.filled >= 0.95 ? r[w] : null)),
+      x: rows(k).map((r) => hl(r.horizon)), y: rows(k).map((r) => (r.min_filled >= 0.95 ? r[w] : null)),
       line: { color: col()[i], width: 2 }, connectgaps: false,
       hovertemplate: "%{x}: %{y:.2f} bp<extra>" + names[k] + "</extra>" })),
-      base({ title: "Time allowed", type: "category" }, { title: w === "cost" ? "Mean cost (bp)" : "Spread of cost (bp)",
+      base({ title: "Time allowed", type: "category" }, { title: w === "expected" ? "Expected cost (bp)" : "Risk: spread of the market's move (bp)",
         zeroline: true }), cfg);
   }
   [sym, size, what].forEach((e) => e.addEventListener("change", draw));

@@ -253,7 +253,9 @@ def schedule_runs(mults=(1.0,)) -> pd.DataFrame:
         par = _loo_params(sym, dl, info)
         for d in dl:
             sec = days.load_seconds(sym, d).ffill()
-            starts = rng.integers(0, 86_400 - max(HORIZONS_S), STARTS_PER_DAY)
+            # quotes can start late (2023-05-17: 08:46 UTC); starts only where a mid exists
+            first = int(np.argmax(np.isfinite(sec["mid"].to_numpy())))
+            starts = rng.integers(first, 86_400 - max(HORIZONS_S), STARTS_PER_DAY)
             sides = rng.choice([-1, 1], STARTS_PER_DAY)
             for st, side in zip(starts, sides, strict=True):
                 for size in SIZES:
@@ -274,12 +276,17 @@ def schedule_runs(mults=(1.0,)) -> pd.DataFrame:
 def schedules_report(out: Path) -> dict:
     """Cost of the simple schedules on the fit-zone days, with own impact; λ ×0.5 and ×2 beside."""
     runs = schedule_runs(mults=(0.5, 1.0, 2.0))
+    if runs["cost"].isna().any():
+        raise ValueError("an order has no cost (missing mid)")
+    runs["expected"] = runs["book"] + runs["impact"]  # the market's own move averages zero
     base = runs[runs["mult"] == 1.0]
     g = base.groupby(["symbol", "size", "horizon", "schedule"]).agg(
         cost=("cost", "mean"), sd=("cost", "std"), drift=("drift", "mean"),
+        drift_sd=("drift", "std"), expected=("expected", "mean"),
         impact=("impact", "mean"), book=("book", "mean"), filled=("filled", "mean"),
-        n=("cost", "size")).reset_index()
-    sens = runs.groupby(["symbol", "size", "horizon", "schedule", "mult"])["cost"].mean()
+        min_filled=("filled", "min"), n=("cost", "size")).reset_index()
+    g["drift_se"] = g["drift_sd"] / np.sqrt(g["n"])
+    sens = runs.groupby(["symbol", "size", "horizon", "schedule", "mult"])["expected"].mean()
     pr = {"orders": f"{base.groupby(['symbol', 'day', 'start']).ngroups} parent orders "
                     f"({STARTS_PER_DAY} a day, 16 days, 3 symbols) × {len(SIZES)} sizes × "
                     f"{len(HORIZONS_S)} horizons × {len(SCHEDULES)} schedules"}
@@ -290,16 +297,21 @@ def schedules_report(out: Path) -> dict:
                 c = g[(g["symbol"] == sym) & (g["size"] == size) & (g["horizon"] == h)]
                 c = c.set_index("schedule")
                 parts.append(f"{h // 60} min: " + ", ".join(
-                    f"{k} {c.loc[k, 'cost']:.2f}±{c.loc[k, 'sd']:.1f}"
+                    f"{k} {c.loc[k, 'expected']:.2f} (risk ±{c.loc[k, 'drift_sd']:.1f})"
                     + (f" ({c.loc[k, 'filled']:.0%} filled)" if c.loc[k, "filled"] < 0.999 else "")
                     for k in SCHEDULES))
-            pr[f"{sym} {size:.1%} of a day, mean±sd bp"] = "; ".join(parts)
+            pr[f"{sym} {size:.1%} of a day, expected cost (book + own impact) bp, risk = sd of "
+               f"the market's move"] = "; ".join(parts)
+            c = g[(g["symbol"] == sym) & (g["size"] == size) & (g["schedule"] == "twap")]
+            pr[f"{sym} {size:.1%} TWAP market's move in this sample (mean ± SE) bp"] = ", ".join(
+                f"{h // 60} min {r['drift']:+.2f} ± {r['drift_se']:.2f}"
+                for h, r in zip(c["horizon"], c.to_dict("records"), strict=True))
         c = g[(g["symbol"] == sym) & (g["size"] == 0.01) & (g["horizon"] == 3600)].set_index(
             "schedule")
         pr[f"{sym} 1%/60 min split (book, own impact, drift) bp"] = ", ".join(
             f"{k} {c.loc[k, 'book']:.2f}/{c.loc[k, 'impact']:.2f}/{c.loc[k, 'drift']:+.2f}"
             for k in SCHEDULES)
-        pr[f"{sym} 1%/60 min TWAP with λ ×0.5, ×1, ×2"] = ", ".join(
+        pr[f"{sym} 1%/60 min TWAP expected cost with λ ×0.5, ×1, ×2"] = ", ".join(
             f"{sens.loc[(sym, 0.01, 3600, 'twap', m)]:.2f}" for m in (0.5, 1.0, 2.0)) + " bp"
     DOCS.mkdir(parents=True, exist_ok=True)
     (DOCS / "schedules.json").write_text(json.dumps(_nulls(
@@ -317,18 +329,19 @@ def _schedule_charts(out: Path, g: pd.DataFrame) -> None:
     for ax, sym in zip(axes, days.SYMBOLS, strict=True):
         for i, k in enumerate(SCHEDULES):
             r = g[(g["symbol"] == sym) & (g["size"] == 0.01) & (g["schedule"] == k)
-                  & (g["filled"] >= 0.95)]  # an unfinished order's cost isn't comparable
-            ax.errorbar(r["horizon"] / 60 * (1 + 0.04 * (i - 2)), r["cost"], yerr=r["sd"] / 4,
-                        fmt="o-", color=c[i], lw=1.8, ms=5, capsize=0, label=names[k])
+                  & (g["min_filled"] >= 0.95)]  # an unfinished order's cost isn't comparable
+            ax.errorbar(r["horizon"] / 60 * (1 + 0.04 * (i - 2)), r["expected"],
+                        yerr=r["drift_sd"] / 4, fmt="o-", color=c[i], lw=1.8, ms=5, capsize=0,
+                        label=names[k])
         ax.set_xscale("log")
         ax.set_xticks([10, 60, 240], ["10 min", "1 h", "4 h"])
         ax.set_title(sym, loc="left", fontsize=10)
         ax.axhline(0, color=plots.TEXT, lw=0.6)
-    axes[0].set_ylabel("cost of 1% of a day's value (bp, mean)")
+    axes[0].set_ylabel("expected cost of 1% of a day (bp)")
     axes[1].legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.12),
                    ncol=5)
-    fig.suptitle("Cost by schedule and horizon (bars: a quarter of one standard deviation; "
-                 "POV shown only where it finished 95%+)",
+    fig.suptitle("Expected cost (book + own impact) by schedule and time allowed; bars: a quarter "
+                 "of the market move's spread (risk); POV only where every order finished 95%+",
                  x=0.01, ha="left")
     fig.tight_layout()
     plots.save(fig, out, "schedules")
