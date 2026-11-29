@@ -549,5 +549,69 @@ def _ow_chart(out: Path, g: pd.DataFrame) -> None:
     plots.save(fig, out, "ow")
 
 
+CANDIDATES = ("vwap", "ac0.5", "ac1", "ac2", "ac4", "ac8", "ow")
+
+
+def plan_children(name: str, sec, start: int, h: int, q: float, par: dict) -> np.ndarray:
+    """Children (value per second) of a named plan: twap, vwap, ac<κT>, ow."""
+    if name in ("twap", "vwap"):
+        return _children(name, sec, start, h, q, par["curve"])
+    if name.startswith("ac"):
+        kt = float(name[2:])
+        return ac.trades(ac.trajectory(q, float(h), h, kt / h))
+    if name == "ow":
+        return ow_children(q, h, ow_params(par)["rho"])
+    raise ValueError(name)
+
+
+def fit_plan_runs() -> pd.DataFrame:
+    """TWAP and every candidate on the 288 fit-zone orders (leave-one-day-out parameters)."""
+    sample = binance.sample_days()
+    rng = np.random.default_rng(SCHED_SEED)
+    rows = []
+    for sym in days.SYMBOLS:
+        info = {d: days.reduce_day(sym, d) for d in sample}
+        dl = [d for d in sample if info[d]]
+        par = _loo_params(sym, dl, info)
+        for d in dl:
+            sec = days.load_seconds(sym, d).ffill()
+            first = int(np.argmax(np.isfinite(sec["mid"].to_numpy())))
+            starts = rng.integers(first, 86_400 - max(HORIZONS_S), STARTS_PER_DAY)
+            sides = rng.choice([-1, 1], STARTS_PER_DAY)
+            for k, (st, side) in enumerate(zip(starts, sides, strict=True)):
+                for size in SIZES:
+                    q = size * par[d]["adv"]
+                    for h in HORIZONS_S:
+                        for name in ("twap", *CANDIDATES):
+                            x = plan_children(name, sec, int(st), h, q, par[d])
+                            r = execution.run_order(sec, int(side), q, int(st), x, par[d])
+                            rows.append({"symbol": sym, "day": d.isoformat(), "order": k,
+                                         "size": size, "horizon": h, "plan": name, **r})
+    out = pd.DataFrame(rows)
+    if out["cost"].isna().any():
+        raise ValueError("an order has no cost (missing mid)")
+    return out
+
+
+def fitpick_report(out: Path) -> dict:
+    """The pre-registered pick per cell: the candidate with the lowest mean shortfall (fit days)."""
+    runs = fit_plan_runs()
+    g = runs.groupby(["symbol", "size", "horizon", "plan"])["cost"].mean().unstack("plan")
+    picks = {}
+    pr = {}
+    for (sym, size, h), row in g.iterrows():
+        best = min(CANDIDATES, key=lambda k, row=row: row[k])
+        picks[f"{sym}|{size}|{h}"] = best
+        pr[f"{sym} {size:.1%} {h // 60} min"] = (
+            f"pick {best} {row[best]:.2f} bp vs TWAP {row['twap']:.2f}; "
+            + ", ".join(f"{k} {row[k]:.2f}" for k in CANDIDATES))
+    DOCS.mkdir(parents=True, exist_ok=True)
+    (DOCS / "fitpick.json").write_text(json.dumps(_nulls(
+        {"picks": picks, "candidates": list(CANDIDATES),
+         "means": {f"{a}|{b}|{c}": {k: float(v) for k, v in r.items()}
+                   for (a, b, c), r in g.iterrows()}})))
+    return pr
+
+
 REPORTS: dict = {"impact": impact_report, "schedules": schedules_report,
-                 "ac": ac_report, "ow": ow_report}
+                 "ac": ac_report, "ow": ow_report, "fitpick": fitpick_report}
