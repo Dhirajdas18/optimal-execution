@@ -167,29 +167,44 @@ def _stream_parquet(kind: str, zpath: Path, tmp: Path, block_size: int = 64 << 2
         df.to_parquet(tmp, index=False)
 
 
+def fetch_zip(kind: str, symbol: str, day: dt.date | str) -> Path:
+    """Download one daily zip to disk (cached) and verify its checksum. Network-bound and uses
+    almost no memory, so several can run in threads while other days are processed."""
+    period = day if isinstance(day, str) else day.isoformat()
+    zpath = data_dir() / kind / symbol / f"{period}.zip"
+    if zpath.exists():
+        return zpath
+    url = _url(kind, symbol, period)
+    zpath.parent.mkdir(parents=True, exist_ok=True)
+    part = zpath.with_suffix(".zip.part")
+    try:
+        got = _fetch_to_file(url, part)
+        want = _fetch(url + ".CHECKSUM").decode().split()[0]
+        if got != want:
+            raise ValueError(f"checksum mismatch for {url}")
+        part.rename(zpath)  # only a verified zip ever has the final name
+    finally:
+        part.unlink(missing_ok=True)
+    return zpath
+
+
 def download(kind: str, symbol: str, day: dt.date | str) -> Path:
-    """Fetch one file (cached), verify its checksum, store it as parquet and return the path. The
-    zip is streamed to disk and big csv files are converted in batches, so a busy day never sits in
-    memory as text."""
+    """One file as parquet (cached): the verified zip (fetch_zip), converted in batches for big csv
+    files so a busy day never sits in memory as text; the zip is deleted once converted."""
     period = day if isinstance(day, str) else day.isoformat()
     out = data_dir() / kind / symbol / f"{period}.parquet"
     if out.exists():
         return out
-    url = _url(kind, symbol, period)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    zpath, tmp = out.with_suffix(".zip.tmp"), out.with_suffix(".tmp")
+    zpath = fetch_zip(kind, symbol, period)
+    tmp = out.with_suffix(".tmp")
     try:
-        got = _fetch_to_file(url, zpath)
-        want = _fetch(url + ".CHECKSUM").decode().split()[0]
-        if got != want:
-            raise ValueError(f"checksum mismatch for {url}")
         if kind in STREAM_KINDS:
             _stream_parquet(kind, zpath, tmp)
         else:
             _parse(kind, zpath.read_bytes()).to_parquet(tmp, index=False)
         tmp.rename(out)  # never leave a half-written parquet behind
-    finally:
         zpath.unlink(missing_ok=True)
+    finally:
         tmp.unlink(missing_ok=True)
     return out
 

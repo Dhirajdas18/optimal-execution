@@ -29,3 +29,18 @@ def test_missing_raw_file_is_skipped_not_cached(monkeypatch, tmp_path):
     monkeypatch.setattr(binance, "quotes", gone)
     assert days.reduce_day("XUSDT", dt.date(2023, 6, 1)) is None
     assert not (tmp_path / "derived").exists()
+
+
+def test_reduce_all_fetches_ahead_and_keeps_job_order(monkeypatch, tmp_path):
+    monkeypatch.setenv("OE_DATA_DIR", str(tmp_path / "binance"))
+    seen = []
+    monkeypatch.setattr(days, "prefetch", lambda job: seen.append(job))
+    import concurrent.futures as cf
+
+    monkeypatch.setattr(cf, "ProcessPoolExecutor", cf.ThreadPoolExecutor)  # no subprocess in tests
+    monkeypatch.setattr(days, "_job", lambda j: f"{j[0]}|{j[1]}")
+    monkeypatch.setattr(days, "_low_priority", lambda: None)
+    dl = [dt.date(2023, 6, d) for d in range(1, 8)]
+    out = days.reduce_all(dl, symbols=("AUSDT", "BUSDT"), workers=2)
+    assert out == [f"{s}|{d}" for s in ("AUSDT", "BUSDT") for d in dl]
+    assert sorted(seen) == sorted((s, d) for s in ("AUSDT", "BUSDT") for d in dl)

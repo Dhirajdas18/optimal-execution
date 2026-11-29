@@ -21,8 +21,8 @@ def test_workers_leave_the_reserve_free():
     assert resources.workers(default=2, avail=3.0) == 1    # always at least one
 
 
-def test_default_cap_is_half_the_cores(monkeypatch):
+def test_memory_not_cores_sets_the_count(monkeypatch):
     monkeypatch.delenv("OE_WORKERS", raising=False)
     monkeypatch.setattr(resources.os, "cpu_count", lambda: 12)
-    assert resources.workers(avail=100.0) == 6   # plenty of RAM: half of 12 cores
+    assert resources.workers(avail=100.0) == 12  # plenty of RAM: every core
     assert resources.workers(avail=17.0) == 2    # RAM decides: (17 − 6) // 5

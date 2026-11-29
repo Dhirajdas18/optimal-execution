@@ -112,16 +112,48 @@ def _job(j):
     return reduce_day(*j)
 
 
+def _low_priority():
+    """Workers use every idle core but give way to the user's apps (macOS lowers their QoS)."""
+    import os
+
+    os.nice(10)
+
+
+DOWNLOAD_THREADS = 4  # downloads are network-bound and stream to disk: threads, almost no RAM
+RAW_KINDS = ("bookTicker", "trades", "bookDepth")
+
+
+def prefetch(job) -> None:
+    """Fetch a symbol-day's zips ahead of its processing (skipped once the day is cached)."""
+    sym, day = job
+    if (derived() / "days" / sym / f"{day.isoformat()}.json").exists():
+        return
+    for kind in RAW_KINDS:
+        try:
+            if not (binance.data_dir() / kind / sym / f"{day.isoformat()}.parquet").exists():
+                binance.fetch_zip(kind, sym, day)
+        except FileNotFoundError:
+            return  # reduce_day reports the day as missing
+
+
 def reduce_all(days_list=None, symbols=SYMBOLS, workers: int | None = None) -> list[dict | None]:
-    """Every symbol-day, in parallel processes (parsing is CPU-bound); cached days are read back.
-    A busy day's quotes take several GB per worker: as many as free RAM allows with 6 GB kept free,
-    at most half the cores or OE_WORKERS (oe.resources)."""
-    from concurrent.futures import ProcessPoolExecutor
+    """Every symbol-day: downloads run ahead in threads (network-bound, almost no RAM) while as many
+    processing workers as free RAM allows (6 GB kept free, oe.resources) parse the days already
+    fetched, at low priority. Cached days are read back."""
+    from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
     from oe import resources
 
-    workers = workers or resources.workers()  # leaves 6 GB of RAM free for other work
-
+    workers = workers or resources.workers()
     jobs = [(s, d) for s in symbols for d in (days_list or binance.sample_days())]
-    with ProcessPoolExecutor(workers) as ex:
-        return list(ex.map(_job, jobs))
+    ahead = max(DOWNLOAD_THREADS, 2 * workers)  # days fetched ahead: bounds disk use
+    with ThreadPoolExecutor(DOWNLOAD_THREADS) as dl, \
+            ProcessPoolExecutor(workers, initializer=_low_priority) as ex:
+        fetched = {i: dl.submit(prefetch, jobs[i]) for i in range(min(ahead, len(jobs)))}
+        done = []
+        for i, job in enumerate(jobs):
+            fetched.pop(i).result()  # its zips are on disk (or it is cached / missing)
+            done.append(ex.submit(_job, job))
+            if i + ahead < len(jobs):
+                fetched[i + ahead] = dl.submit(prefetch, jobs[i + ahead])
+        return [f.result() for f in done]
