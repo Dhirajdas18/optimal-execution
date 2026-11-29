@@ -71,7 +71,14 @@ def check_section(d: dict) -> str:
     syms = sorted({k.split("|")[0] for k in c["results"]})
     verdicts = "; ".join(f"{s}: {c['results'][f'{s}|verdict']}" for s in syms)
     symopts = "".join(f'<option value="{x}">{x}</option>' for x in syms)
-    return CHECK.substitute(ran=c["ran"], verdicts=verdicts, symopts=symopts,
+    risk = ""
+    if "riskcheck" in d:
+        r = d["riskcheck"]["results"]
+        risk = ("Second check, on risk (front-loading against TWAP, 1% over an hour, 30 other "
+                "unseen days): " + "; ".join(
+                    f"{s} spread of cost {r[s]['sd_pick']:.1f} vs {r[s]['sd_twap']:.1f} bp, "
+                    f"{r[s]['verdict']}" for s in syms if s in r) + ".")
+    return CHECK.substitute(ran=c["ran"], verdicts=verdicts, symopts=symopts, risk=risk,
                             data=json.dumps(c), js=CHECKJS)
 
 

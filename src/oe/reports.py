@@ -743,7 +743,12 @@ def checkview_report(out: Path) -> dict:
         f"{res[f'{sym}|{size}|{h}']['gain_se']:.2f} bp, p {res[f'{sym}|{size}|{h}']['p']:.3f}, "
         f"{res[f'{sym}|{size}|{h}']['orders']} orders on {res[f'{sym}|{size}|{h}']['days']} days")
         for sym in CHECK_SYMBOLS for size in SIZES for h in HORIZONS_S}
-    return {"ran": saved["ran"], **saved["printed"], **cells}
+    out_d = {"ran": saved["ran"], **saved["printed"], **cells}
+    rpath = RUNS / "riskcheck.json"
+    if rpath.exists():
+        risk = json.loads(rpath.read_text())
+        out_d |= {f"risk check ({risk['ran']}) {k}": v for k, v in risk["printed"].items()}
+    return out_d
 
 
 RISK_STARTS_SEED = 20261207

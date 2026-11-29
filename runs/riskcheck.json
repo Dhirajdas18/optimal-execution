@@ -1,0 +1,32 @@
+{
+ "ran": "2026-11-29T20:47:55Z",
+ "results": {
+  "BTCUSDT": {
+   "sd_twap": 35.90481554066136,
+   "sd_pick": 15.900794556823943,
+   "p_risk": 0.0,
+   "extra_cost": 0.9107827552709172,
+   "extra_se": 2.134294589984703,
+   "p_cost": 0.5982,
+   "orders": 180,
+   "days": 30,
+   "verdict": "PASS"
+  },
+  "ETHUSDT": {
+   "sd_twap": 43.79342963173634,
+   "sd_pick": 15.426463604144885,
+   "p_risk": 0.0,
+   "extra_cost": 3.721135732071189,
+   "extra_se": 2.363724757825925,
+   "p_cost": 0.862,
+   "orders": 180,
+   "days": 30,
+   "verdict": "PASS"
+  }
+ },
+ "printed": {
+  "risk days": "30 (2024-01-01 to 2024-03-28), 60 symbol-days with quotes",
+  "BTCUSDT (1% in 60 min, AC \u03baT=8 vs TWAP)": "spread of cost 15.90 vs 35.90 bp (p 0.000); \u2192 PASS; beside: extra cost +0.91 \u00b1 2.13 bp (p 0.598 that it is under 1 bp); 180 orders on 30 days",
+  "ETHUSDT (1% in 60 min, AC \u03baT=8 vs TWAP)": "spread of cost 15.43 vs 43.79 bp (p 0.000); \u2192 PASS; beside: extra cost +3.72 \u00b1 2.36 bp (p 0.862 that it is under 1 bp); 180 orders on 30 days"
+ }
+}
