@@ -23,10 +23,10 @@ def day_start(day: dt.date) -> int:
     return int(dt.datetime(day.year, day.month, day.day, tzinfo=dt.UTC).timestamp() * 1000)
 
 
-def seconds(q, trades: pd.DataFrame, start: int) -> pd.DataFrame:
-    """Each second t of the day: the book at t (last quote at or before t), mid, and the buy and
-    sell aggressor notional and the worst trade prices in [t, t + 1 s)."""
-    t = start + 1000 * np.arange(86_400)
+def seconds(q, trades: pd.DataFrame, start: int, n: int = 86_400) -> pd.DataFrame:
+    """Each of n seconds t from `start` (a day by default): the book at t (last quote at or before
+    t), mid, and the buy and sell aggressor notional and the worst trade prices in [t, t + 1 s)."""
+    t = start + 1000 * np.arange(n)
     i = np.searchsorted(np.asarray(q["ts"]), t, side="right") - 1
     ok = i >= 0
     ii = np.clip(i, 0, None)
@@ -36,13 +36,13 @@ def seconds(q, trades: pd.DataFrame, start: int) -> pd.DataFrame:
                         "bid_qty": np.where(ok, np.asarray(q["bid_qty"])[ii], np.nan),
                         "ask_qty": np.where(ok, np.asarray(q["ask_qty"])[ii], np.nan)})
     k = (trades["ts"].to_numpy() - start) // 1000
-    m = (k >= 0) & (k < 86_400)
-    k, n = k[m], (trades["price"] * trades["qty"]).to_numpy()[m]
+    m = (k >= 0) & (k < n)
+    k, val = k[m], (trades["price"] * trades["qty"]).to_numpy()[m]
     s, px = trades["sign"].to_numpy()[m], trades["price"].to_numpy()[m]
-    out["buy_notional"] = np.bincount(k[s > 0], weights=n[s > 0], minlength=86_400)
-    out["sell_notional"] = np.bincount(k[s < 0], weights=n[s < 0], minlength=86_400)
-    hi = np.full(86_400, np.nan)
-    lo = np.full(86_400, np.nan)
+    out["buy_notional"] = np.bincount(k[s > 0], weights=val[s > 0], minlength=n)
+    out["sell_notional"] = np.bincount(k[s < 0], weights=val[s < 0], minlength=n)
+    hi = np.full(n, np.nan)
+    lo = np.full(n, np.nan)
     np.fmax.at(hi, k[s > 0], px[s > 0])
     np.fmin.at(lo, k[s < 0], px[s < 0])
     out["hi_buy"], out["lo_sell"] = hi, lo
