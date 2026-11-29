@@ -1,0 +1,41 @@
+[project]
+name = "optimal-execution"
+version = "0.1.0"
+description = "Optimal execution on Binance USD-M futures ticks: price impact, Almgren-Chriss and Obizhaeva-Wang schedules, a once-only backtest check, a live paper executor, and when a daily NSE model should trade. Paper only, with a live lab."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Dhirajdas18" }]
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.1",
+    "pillow>=13.0.0",
+    "pyarrow>=26.0.1",
+    "websockets>=17.4",
+]
+
+[project.scripts]
+oe = "oe.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "oe"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
