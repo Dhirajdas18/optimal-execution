@@ -890,7 +890,134 @@ def live_report(out: Path) -> dict:
     return pr
 
 
+CAPITALS = (1e6, 1e7, 1e8, 1e9)  # ₹10 lakh, 1 crore, 10 crore, 100 crore
+
+
+def _picks() -> pd.DataFrame:
+    import os
+
+    if "OE_PICKS" not in os.environ:
+        raise SystemExit("set OE_PICKS to the model's walk-forward picks parquet")
+    return pd.read_parquet(os.environ["OE_PICKS"])
+
+
+def nse_report(out: Path) -> dict:
+    """When and how much: open vs VWAP vs close for the model's picks, and the capacity curve."""
+    import os
+
+    from oe import nse
+
+    p = nse.load_panel()
+    picks = _picks()
+    picks = picks[picks["trade_date"] <= nse.LAKE_END]
+    configs = list(dict.fromkeys(picks["config"]))
+    t = nse.timing(nse.fills(picks), p)
+    pr = {"fills": f"{len(t):,} buys and sells from {len(configs)} configs, "
+                   f"{t['trade_date'].min().date()} to {t['trade_date'].max().date()}"}
+    timing_rows = []
+    for cfg in [*configs, "all"]:
+        x = t if cfg == "all" else t[t["config"] == cfg]
+        daily = x.groupby("trade_date")[list(nse.FILLS)].mean()
+        row = {"config": cfg, "fills": len(x)}
+        for f in nse.FILLS:
+            row[f] = float(x[f].mean())
+        for f in ("vwap", "close"):
+            d = daily[f] - daily["open"]
+            row[f"{f}_minus_open"] = float(d.mean())
+            row[f"{f}_minus_open_se"] = float(d.std(ddof=1) / np.sqrt(len(d)))
+        timing_rows.append(row)
+        pr[f"timing {cfg} (bp vs signal close)"] = (
+            f"open {row['open']:+.1f}, VWAP {row['vwap']:+.1f}, close {row['close']:+.1f}; VWAP − "
+            f"open {row['vwap_minus_open']:+.1f} ± {row['vwap_minus_open_se']:.1f}, close − open "
+            f"{row['close_minus_open']:+.1f} ± {row['close_minus_open_se']:.1f} ({len(x):,} fills)")
+    m = pd.read_parquet(nse._dir() / "market.parquet")
+    start, end = picks["trade_date"].min(), p["date"].max()
+    nifty = m.set_index("date")["nifty"]
+    nifty = nifty[(nifty.index >= start) & (nifty.index <= end)].dropna()
+    nifty_perf = nse.perf(nifty)
+    pr["Nifty 50 (price index) same period"] = (f"CAGR {nifty_perf['cagr']:+.1%}, Sharpe "
+                                               f"{nifty_perf['sharpe']:.2f}")
+    cap_rows = []
+    for cfg in configs:
+        c = picks[picks["config"] == cfg]
+        for fill in nse.FILLS:
+            for cap in CAPITALS:
+                for model in ("max", "impact"):
+                    if model == "impact" and fill != "open":
+                        continue
+                    perf = nse.perf(nse.simulate(c, p, fill, cap, model))
+                    cap_rows.append({"config": cfg, "fill": fill, "capital": cap, "model": model,
+                                     **perf})
+        flat = nse.perf(nse.simulate(c, p, "open", 1e6, "flat"))
+        pr[f"check {cfg}: open, flat 5 bp, ₹10 lakh"] = (f"CAGR {flat['cagr']:+.1%}, Sharpe "
+                                                      f"{flat['sharpe']:.2f}")
+    cap = pd.DataFrame(cap_rows)
+    for cfg in configs:
+        for fill in nse.FILLS:
+            r = cap[(cap["config"] == cfg) & (cap["fill"] == fill) & (cap["model"] == "max")]
+            below = r[r["wiped_out"] | (r["sharpe"] < nifty_perf["sharpe"])]
+            limit = f"₹{below['capital'].min() / 1e7:g} cr" if len(below) else "none up to ₹100 cr"
+            pr[f"capacity {cfg} at {fill}"] = (
+                ", ".join(f"₹{x['capital'] / 1e7:g} cr " + ("wiped out" if x["wiped_out"]
+                                                            else f"Sharpe {x['sharpe']:.2f}")
+                          for x in r.to_dict("records"))
+                + f"; first below Nifty: {limit}")
+        imp = cap[(cap["config"] == cfg) & (cap["fill"] == "open") & (cap["model"] == "impact")]
+        pr[f"capacity {cfg} at open, square root without the 5 bp floor"] = ", ".join(
+            f"₹{x['capital'] / 1e7:g} cr " + ("wiped out" if x["wiped_out"]
+                                             else f"Sharpe {x['sharpe']:.2f}")
+            for x in imp.to_dict("records"))
+    ref = os.environ.get("OE_REF_NAV")
+    if ref:  # the model's own walk-forward account values, for the check above
+        navs = pd.read_parquet(ref)
+        for cfg in configs:
+            if cfg in navs:
+                own = nse.perf(navs[cfg].dropna())
+                pr[f"check {cfg}: the model's own walk-forward"] = (
+                    f"CAGR {own['cagr']:+.1%}, Sharpe {own['sharpe']:.2f}")
+    DOCS.mkdir(parents=True, exist_ok=True)
+    (DOCS / "nse.json").write_text(json.dumps(_nulls(
+        {"timing": timing_rows, "capacity": cap.to_dict("records"), "nifty": nifty_perf,
+         "capitals": list(CAPITALS)})))
+    _nse_charts(out, timing_rows, cap, nifty_perf)
+    return pr
+
+
+def _nse_charts(out: Path, timing_rows: list, cap: pd.DataFrame, nifty: dict) -> None:
+    c = plots.SERIES
+    tr = [r for r in timing_rows if r["config"] != "all"]
+    fig, ax = plt.subplots(figsize=(8, 4.4))
+    y = np.arange(len(tr))
+    for i, f in enumerate(("open", "vwap", "close")):
+        ax.barh(y + (i - 1) * 0.26, [r[f] for r in tr], 0.26, color=c[i],
+                label={"open": "open", "vwap": "day's VWAP", "close": "close"}[f])
+    ax.set_yticks(y, [r["config"].split(" (")[0] for r in tr])
+    ax.invert_yaxis()
+    ax.axvline(0, color=plots.TEXT, lw=0.8)
+    ax.set_xlabel("average fill against the signal day's close (bp, + = worse)")
+    ax.legend(fontsize=9, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=3)
+    ax.set_title("Filling the model's picks the next day: open, VWAP or close", loc="left")
+    fig.tight_layout()
+    plots.save(fig, out, "nse_timing")
+
+    fig, ax = plt.subplots(figsize=(8, 4.4))
+    for i, cfg in enumerate(dict.fromkeys(cap["config"])):
+        for fill, ls in (("open", "-"), ("vwap", "--")):
+            r = cap[(cap["config"] == cfg) & (cap["fill"] == fill) & (cap["model"] == "max")]
+            ax.plot(r["capital"] / 1e7, r["sharpe"], ls, color=c[i % len(c)], lw=2, marker="o",
+                    ms=4, label=cfg.split(" (")[0] if fill == "open" else None)
+    ax.axhline(nifty["sharpe"], color=plots.MUTED, lw=1, ls=":")
+    ax.text(0.1, nifty["sharpe"] + 0.02, "Nifty 50", color=plots.TEXT_2, fontsize=9)
+    ax.set_xscale("log")
+    ax.set_xlabel("capital (₹ crore, log scale); solid: open fills, dashed: VWAP fills")
+    ax.set_ylabel("after-cost Sharpe")
+    ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3)
+    ax.set_title("How much capital before costs eat the edge", loc="left")
+    fig.tight_layout()
+    plots.save(fig, out, "capacity")
+
+
 REPORTS: dict = {"impact": impact_report, "schedules": schedules_report,
                  "ac": ac_report, "ow": ow_report, "fitpick": fitpick_report,
                  "check": check_report, "checkview": checkview_report,
-                 "riskcheck": riskcheck_report, "live": live_report}
+                 "riskcheck": riskcheck_report, "live": live_report, "nse": nse_report}

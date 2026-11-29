@@ -123,7 +123,10 @@ def simulate(picks: pd.DataFrame, p: pd.DataFrame, fill: str, capital: float,
             cost += sum(v * push(v * capital, sig.loc[d].get(s, np.nan),
                                  adv.loc[d].get(s, np.nan), model)
                         for s, v in trade.abs().items())
-            new = new * (1 - cost / nav) if nav > 0 else new
+            if cost >= nav:  # costs exceed what is left: the account is wiped out and stops
+                out.update(dict.fromkeys(dates[dates >= d], 0.0))
+                break
+            new = new * (1 - cost / nav)
             # after the open/VWAP/close fill, the rest of the day moves with the close
             w = new * (close.loc[d, new.index] / fpx.loc[d, new.index]).fillna(1.0)
             nav = w.sum()
@@ -134,9 +137,12 @@ def simulate(picks: pd.DataFrame, p: pd.DataFrame, fill: str, capital: float,
 
 def perf(nav: pd.Series) -> dict:
     """CAGR by calendar time, annualised volatility, Sharpe (CAGR − RF)/vol, as the reference
-    model."""
+    model. A book that hit zero is reported as wiped out (CAGR −100%, no Sharpe)."""
+    if nav.iloc[-1] <= 0:
+        return {"cagr": -1.0, "vol": np.nan, "sharpe": np.nan, "wiped_out": True}
     r = nav.pct_change().dropna()
     yrs = (nav.index[-1] - nav.index[0]).days / 365.25
     cagr = (nav.iloc[-1] / nav.iloc[0]) ** (1 / yrs) - 1
     vol = float(r.std() * np.sqrt(252))
-    return {"cagr": float(cagr), "vol": vol, "sharpe": float((cagr - RF) / vol) if vol else np.nan}
+    return {"cagr": float(cagr), "vol": vol, "sharpe": float((cagr - RF) / vol) if vol else np.nan,
+            "wiped_out": False}

@@ -63,3 +63,12 @@ def test_lake_end_is_respected(tmp_path, monkeypatch):
         tmp_path / "panel.parquet")
     monkeypatch.setenv("OE_LAKE_DIR", str(tmp_path))
     assert nse.load_panel()["date"].max() <= pd.Timestamp(nse.LAKE_END)
+
+
+def test_a_book_eaten_by_costs_stops_at_zero():
+    p = _panel()
+    d = sorted(p["date"].unique())
+    picks = pd.DataFrame({"config": "c", "h": 1, "k": 1, "signal_date": d[24:38],
+                          "trade_date": d[25:39], "symbol": ["AAA", "BBB"] * 7})
+    nav = nse.simulate(picks, p, "open", capital=100.0, model="flat")  # ₹100: DP fee eats it
+    assert nav.iloc[-1] == 0 and (nav >= 0).all() and nse.perf(nav)["wiped_out"]
