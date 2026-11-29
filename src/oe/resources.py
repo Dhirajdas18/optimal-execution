@@ -6,7 +6,7 @@ import re
 import subprocess
 
 RESERVE_GB = 6.0
-PER_WORKER_GB = 6.0  # worst seen: one busy 2024 BTC day of quotes while parsing
+PER_WORKER_GB = 8.0  # worst seen: one busy early-2024 day of quotes while parsing (8.1 GB)
 
 
 def available_gb(text: str | None = None) -> float | None:

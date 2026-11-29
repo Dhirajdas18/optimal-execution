@@ -15,7 +15,7 @@ def test_available_gb_reads_vm_stat():
 
 
 def test_workers_leave_the_reserve_free():
-    assert resources.workers(default=6, avail=13.0) == 1   # 13 − 6 = 7 GB: room for one
-    assert resources.workers(default=6, avail=19.0) == 2
+    assert resources.workers(default=6, avail=15.0) == 1   # 15 − 6 = 9 GB: room for one
+    assert resources.workers(default=6, avail=22.0) == 2
     assert resources.workers(default=2, avail=40.0) == 2   # never above the cap
     assert resources.workers(default=2, avail=3.0) == 1    # always at least one
