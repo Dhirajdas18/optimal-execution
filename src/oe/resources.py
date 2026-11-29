@@ -30,9 +30,9 @@ def available_gb(text: str | None = None) -> float | None:
 
 
 def workers(default: int | None = None, avail: float | None = None) -> int:
-    """At most OE_WORKERS (default 2) workers, and only as many as fit while RESERVE_GB stays free;
-    always at least 1."""
-    cap = default or int(os.environ.get("OE_WORKERS", "2"))
+    """As many workers as fit while RESERVE_GB of RAM stays free, at most OE_WORKERS or half the CPU
+    cores (the other half stays free for other work); always at least 1."""
+    cap = default or int(os.environ.get("OE_WORKERS", max(1, (os.cpu_count() or 2) // 2)))
     avail = available_gb() if avail is None else avail
     if avail is None:
         return cap

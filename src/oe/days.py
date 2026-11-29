@@ -114,8 +114,8 @@ def _job(j):
 
 def reduce_all(days_list=None, symbols=SYMBOLS, workers: int | None = None) -> list[dict | None]:
     """Every symbol-day, in parallel processes (parsing is CPU-bound); cached days are read back.
-    A busy day's quotes take several GB per worker: at most OE_WORKERS (2), fewer if free RAM is
-    short (oe.resources)."""
+    A busy day's quotes take several GB per worker: as many as free RAM allows with 6 GB kept free,
+    at most half the cores or OE_WORKERS (oe.resources)."""
     from concurrent.futures import ProcessPoolExecutor
 
     from oe import resources
