@@ -94,3 +94,19 @@ def reduce_day(sym: str, day: dt.date) -> dict | None:
 
 def load_seconds(sym: str, day: dt.date) -> pd.DataFrame:
     return pd.read_parquet(derived() / "days" / sym / f"{day.isoformat()}.parquet")
+
+
+SYMBOLS = ("BTCUSDT", "ETHUSDT", "TRBUSDT")
+
+
+def _job(j):
+    return reduce_day(*j)
+
+
+def reduce_all(days_list=None, symbols=SYMBOLS, workers: int = 6) -> list[dict | None]:
+    """Every symbol-day, in parallel processes (parsing is CPU-bound); cached days are read back."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    jobs = [(s, d) for s in symbols for d in (days_list or binance.sample_days())]
+    with ProcessPoolExecutor(workers) as ex:
+        return list(ex.map(_job, jobs))

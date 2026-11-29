@@ -1,0 +1,16 @@
+<h3 id="response">What happens to the price after a large order</h3>
+<p class="note">How to read it: after each of the largest 1% of aggressor orders of the day, the mid is
+followed for five minutes, in the order's direction (up after a buy, down after a sell). Dots: the average
+move; line: a fit with a part that stays and a part that fades. The part that stays is what a large
+trader pays for good; the part that fades is the cost of trading fast. Sample: $days fit-zone days of 2023.</p>
+<div id="c-response" class="sim-chart" role="img" aria-label="Average price move after the largest orders by seconds after the order, with fitted decay"></div>
+<p class="note">$decay</p>
+<h3 id="profile">When the day's volume comes</h3>
+<p class="note">How to read it: the share of each day's traded value in every 30 minutes (UTC), averaged
+over the sample days. A schedule that follows this curve (VWAP) trades more when more is traded.</p>
+<div class="calc"><div class="calc-controls"><label>Show <select id="pr-metric">
+<option value="vol_share">Share of the day's volume</option><option value="spread_bp">Quoted spread</option>
+</select></label></div></div>
+<div id="c-profile" class="sim-chart" role="img" aria-label="Share of the day's volume or quoted spread by time of day"></div>
+<script id="oe-impact" type="application/json">$data</script>
+<script>$js</script>

@@ -1,6 +1,7 @@
 """The execution lab: one static page built from the committed derived data (docs/data)."""
 
 import datetime
+import json
 import re
 from pathlib import Path
 from string import Template
@@ -16,13 +17,23 @@ ICON = (
 )
 HERE = Path(__file__).parent
 PAGE = Template((HERE / "page.html").read_text(encoding="utf-8"))
+IMPACT = Template((HERE / "impact.html").read_text(encoding="utf-8"))
+IMPACTJS = (HERE / "impact.js").read_text(encoding="utf-8")
 REPO = "https://github.com/Dhirajdas18/optimal-execution"
 
 
 def impact_section(d: dict) -> str:
     if "impact" not in d:
         return '<p class="note">The first measurements are being built.</p>'
-    return ""
+    m = d["impact"]
+    decay = "Fitted decay: " + "; ".join(
+        f"{s} starts at {r['decay']['R0']:.2f} bp, keeps {r['decay']['Rinf']:.2f} bp, "
+        f"fades in about {r['decay']['T']:.0f} s" for s, r in m["stats"].items()) + "."
+    data = {"symbols": m["symbols"],
+            "stats": {s: {k: r[k] for k in ("taus", "response", "decay", "vol_share", "spread_bp")}
+                      for s, r in m["stats"].items()}}
+    days = next(iter(m["stats"].values()))["days"]
+    return IMPACT.substitute(days=days, decay=decay, data=json.dumps(data), js=IMPACTJS)
 
 
 SECTIONS = [
