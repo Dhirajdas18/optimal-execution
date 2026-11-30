@@ -21,6 +21,7 @@ explore the impact measurements and run the execution schedules with your own se
 - [x] Every schedule on real ticks, and a once-only check on unseen days
 - [ ] A live paper executor on the exchange stream
 - [x] When and how much the reference model should trade
+- [x] An order plan for a daily stock order: when to send it and what it should cost
 
 ## Findings
 
@@ -223,6 +224,7 @@ uv run oe report ow
 uv run oe report fitpick   # the 2023 picks; `check` ran once (runs/check.json), `checkview` reads it
 uv run oe live --minutes 30   # paper orders on the live stream (nothing is sent); then `oe report live`
 OE_LAKE_DIR=... OE_PICKS=... uv run oe report nse   # needs a local daily NSE panel and the model's picks
+uv run oe plan --value 100000 --sigma 0.02 --adv 5e8   # one order: timing, predicted cost in bp
 # topics: impact, schedules, ac, ow, fitpick, check, checkview, riskcheck, live, nse
 uv run python scripts/build_site.py  # site/index.html from docs/data
 uv run pytest
@@ -246,7 +248,8 @@ uv run pytest
   them, each parent priced with `execution.run_order`, the recorded stream replayed offline; no account
   or order code.
 - `src/oe/nse.py`: fills implied by a daily model's picks, their cost at the open, VWAP and close, and an
-  equal-weight book at any capital with NSE delivery charges and a square-root price push.
+  equal-weight book at any capital with NSE delivery charges and a square-root price push; `order_cost`
+  (`oe plan`) prices one order at the next open.
 - `src/oe/reports.py`, `plots.py`, `site.py`: report numbers and charts, chart style, the lab page.
 - Conventions: costs in basis points of the arrival mid; a trade's quote is the last one stamped strictly
   before it; sizes in USDT notional; times are Binance's matching-engine times (UTC).

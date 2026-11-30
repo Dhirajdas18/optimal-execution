@@ -90,3 +90,22 @@ def test_value_starts_at_one_before_the_first_trade():
                           "trade_date": [d[25]], "symbol": ["AAA"]})
     nav = nse.simulate(picks, p, "close", capital=1e5, model="flat")
     assert nav.index[0] == d[24] and nav.iloc[0] == 1.0 and nav.iloc[1] < 1.0
+
+
+def test_order_cost_is_push_plus_charges_and_flags_size():
+    c = nse.order_cost(1e5, 0.02, 1e9, "buy")
+    assert c["push"] == nse.push(1e5, 0.02, 1e9)
+    assert c["charges"] == pytest.approx(nse.charges(1e5, 0, 0) / 1e5)
+    s = nse.order_cost(1e5, 0.02, 1e9, "sell")
+    assert s["charges"] == pytest.approx(nse.charges(0, 1e5, 1) / 1e5)
+    assert c["timing"] == "open" and not c["above_floor"] and not c["over_1pct_adv"]
+    big = nse.order_cost(2e7, 0.02, 1e9, "buy")
+    assert big["above_floor"] and big["over_1pct_adv"]
+    assert big["total"] == pytest.approx(big["push"] + big["charges"])
+
+
+def test_plan_command_prints_the_cost(capsys):
+    from oe import cli
+    assert cli.main(["plan", "--value", "100000", "--sigma", "0.02", "--adv", "1e9"]) == 0
+    out = capsys.readouterr().out
+    assert "open" in out and "bp" in out

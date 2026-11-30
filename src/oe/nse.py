@@ -116,6 +116,19 @@ def push(value: float, sigma_d: float, adv: float, model: str = "max") -> float:
     return max(FLAT_SLIP, imp) if model == "max" else imp
 
 
+def order_cost(value: float, sigma_d: float, adv: float, side: str, model: str = "max") -> dict:
+    """The order plan for one daily order: trade it at the next open in one block (the open was the
+    cheapest time to fill, oe/07), and its predicted cost as a share of value: price push plus
+    delivery charges. Flags when its own size sets the cost (push above the 5 bp floor) and when it
+    is over 1% of ADV, where splitting it over days may pay (untested on NSE: no intraday data)."""
+    sell = side == "sell"
+    p = push(value, sigma_d, adv, model)
+    ch = charges(0.0 if sell else value, value if sell else 0.0, int(sell)) / value
+    x = value / adv if adv > 0 else float("nan")
+    return {"timing": "open", "pct_adv": x, "push": p, "charges": ch, "total": p + ch,
+            "above_floor": p > FLAT_SLIP, "over_1pct_adv": x > 0.01}
+
+
 def simulate(picks: pd.DataFrame, p: pd.DataFrame, fill: str, capital: float,
              model: str = "max") -> pd.Series:
     """Daily value (start = 1) of one config's equal-weight book: at each trade date every name is
