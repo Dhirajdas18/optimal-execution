@@ -21,3 +21,4 @@ doing.
 | Date | Slot | Started (IST) | Session | Note |
 |---|---|---|---|---|
 | 2026-11-30 | Asia | 10:30 | 20261130T050007Z | 24/24 parents priced, ended on time; 0 reconnects; 41 late trades (cost uses only the book, so live = replay held, gap 0.0 bp) |
+| 2026-11-30 | Europe | 16:00 | 20261130T103003Z | 24/24 parents priced, ended on time; 0 reconnects; 5 late trades; live = replay held (gap 0.0 bp) |
