@@ -46,10 +46,10 @@ def plan(args) -> int:
     c = nse.order_cost(args.value, args.sigma, args.adv, args.side)
     print(f"{args.side} ₹{args.value:,.0f} at the next {c['timing']}, one block; "
           f"{c['pct_adv']:.2%} of ADV")
-    print(f"predicted cost {1e4 * c['total']:.1f} bp = price push {1e4 * c['push']:.1f} bp "
+    print(f"predicted cost {1e4 * c['total']:.1f} bp = price push {1e4 * c['push']:.2f} bp "
           f"+ charges {1e4 * c['charges']:.1f} bp")
     if c["over_1pct_adv"]:
-        print("over 1% of ADV: splitting over days may pay (not tested on NSE)")
+        print("over 1% of ADV: a capacity warning; splitting may pay (not tested on NSE)")
     elif c["above_floor"]:
         print("above the 5 bp floor: the order's own size sets its cost")
     return 0

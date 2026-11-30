@@ -120,13 +120,18 @@ def order_cost(value: float, sigma_d: float, adv: float, side: str, model: str =
     """The order plan for one daily order: trade it at the next open in one block (the open was the
     cheapest time to fill, oe/07), and its predicted cost as a share of value: price push plus
     delivery charges. Flags when its own size sets the cost (push above the 5 bp floor) and when it
-    is over 1% of ADV, where splitting it over days may pay (untested on NSE: no intraday data)."""
+    is over 1% of ADV: a flag, not a measured threshold (the schedules here were tested at 1% of a
+    day's value, split within the day, on crypto; nothing on NSE)."""
+    if not value > 0 or side not in ("buy", "sell"):
+        raise ValueError(f"order_cost needs value > 0 and side buy/sell, got {value}, {side}")
     sell = side == "sell"
     p = push(value, sigma_d, adv, model)
     ch = charges(0.0 if sell else value, value if sell else 0.0, int(sell)) / value
-    x = value / adv if adv > 0 else float("nan")
+    known = adv > 0  # False for NaN too
+    x = value / adv if known else float("nan")
     return {"timing": "open", "pct_adv": x, "push": p, "charges": ch, "total": p + ch,
-            "above_floor": p > FLAT_SLIP, "over_1pct_adv": x > 0.01}
+            "above_floor": p > FLAT_SLIP, "over_1pct_adv": known and x > 0.01,
+            "adv_unknown": not known}
 
 
 def simulate(picks: pd.DataFrame, p: pd.DataFrame, fill: str, capital: float,

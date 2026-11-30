@@ -109,3 +109,11 @@ def test_plan_command_prints_the_cost(capsys):
     assert cli.main(["plan", "--value", "100000", "--sigma", "0.02", "--adv", "1e9"]) == 0
     out = capsys.readouterr().out
     assert "open" in out and "bp" in out
+
+
+def test_order_cost_rejects_bad_inputs_and_flags_unknown_adv():
+    with pytest.raises(ValueError):
+        nse.order_cost(0.0, 0.02, 1e9, "buy")
+    with pytest.raises(ValueError):
+        nse.order_cost(1e5, 0.02, 1e9, "SELL")
+    assert nse.order_cost(1e5, 0.02, float("nan"), "buy")["adv_unknown"]

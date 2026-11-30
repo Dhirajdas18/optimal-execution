@@ -61,5 +61,6 @@ def test_live_section_renders_with_valid_json():
             for p in ("twap", "ac8")]
     html = build_html({"live": {"same": True, "rows": rows, "sessions": 3}})
     assert 'id="c-live"' in html and "18 paper orders" in html and "3\nsessions" in html
+    assert "best quotes" in html
     json.loads(re.search(r'id="oe-live" type="application/json">(.*?)</script>', html).group(1))
     assert "has not run yet" in build_html({})
