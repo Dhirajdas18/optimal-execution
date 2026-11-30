@@ -50,3 +50,16 @@ def test_check_section_renders_with_verdicts():
     res["AUSDT|verdict"] = "FAIL"
     html = build_html({"check": {"ran": "2026-11-30T00:00:00Z", "results": res}})
     assert 'id="c-check"' in html and "AUSDT: FAIL" in html
+
+
+def test_live_section_renders_with_valid_json():
+    import json
+    import re
+
+    rows = [{"symbol": "AUSDT", "size": 0.01, "plan": p, "n": 9, "realised": 30.0, "sd": 8.0,
+             "predicted": 31.0, "miss": -1.0, "miss_se": 2.0, "miss_ex": 0.01}
+            for p in ("twap", "ac8")]
+    html = build_html({"live": {"same": True, "rows": rows, "sessions": 3}})
+    assert 'id="c-live"' in html and "18 paper orders" in html and "3\nsessions" in html
+    json.loads(re.search(r'id="oe-live" type="application/json">(.*?)</script>', html).group(1))
+    assert "has not run yet" in build_html({})

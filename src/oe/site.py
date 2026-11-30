@@ -31,6 +31,8 @@ CHECK = Template((HERE / "check.html").read_text(encoding="utf-8"))
 CHECKJS = (HERE / "check.js").read_text(encoding="utf-8")
 NSEHTML = Template((HERE / "nse.html").read_text(encoding="utf-8"))
 NSEJS = (HERE / "nse.js").read_text(encoding="utf-8")
+LIVEHTML = Template((HERE / "live.html").read_text(encoding="utf-8"))
+LIVEJS = (HERE / "live.js").read_text(encoding="utf-8")
 REPO = "https://github.com/Dhirajdas18/optimal-execution"
 
 
@@ -102,10 +104,29 @@ def nse_section(d: dict) -> str:
                               nifty=nifty, data=json.dumps(n), js=NSEJS)
 
 
+def live_section(d: dict) -> str:
+    if "rows" not in d.get("live", {}):
+        return '<p class="note">The live sessions have not run yet.</p>'
+    v = d["live"]
+    n = sum(r["n"] for r in v["rows"])
+    lo, hi = min(r["miss_ex"] for r in v["rows"]), max(r["miss_ex"] for r in v["rows"])
+    headline = ("Offline replay of the recorded stream gives the same cost for every order"
+                if v["same"] else "Offline replay differs from the live cost for some orders")
+    headline += (f". With the market's own move taken out, realised minus predicted is between "
+                 f"{lo:+.2f} and {hi:+.2f} bp in every group.")
+    syms = sorted({r["symbol"] for r in v["rows"]})
+    symopts = "".join(f'<option value="{s}">{s}</option>' for s in syms)
+    return LIVEHTML.substitute(parents=n, sessions=v["sessions"], headline=headline,
+                               symopts=symopts, data=json.dumps(v), js=LIVEJS)
+
+
 SECTIONS = [
     ("When and how much", "The cost of filling a daily NSE stock model's picks at the open, the "
      "day's VWAP or the close, and the capital it can run before costs eat its edge. Research "
      "only, not investment advice.", nse_section),
+    ("Live paper executor", "Paper orders worked on the exchange's live stream and checked "
+     "against their plan. Paper only: nothing is sent. Research only, not investment advice.",
+     live_section),
     ("Once-only check", "Every schedule on real ticks, and the pick tested once on unseen days. "
      "Research only, not investment advice.", check_section),
     ("Optimal schedules", "Almgren–Chriss and Obizhaeva–Wang, solved exactly in your browser. "
