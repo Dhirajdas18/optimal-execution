@@ -112,8 +112,9 @@ def live_section(d: dict) -> str:
     lo, hi = min(r["miss_ex"] for r in v["rows"]), max(r["miss_ex"] for r in v["rows"])
     headline = ("Offline replay of the recorded stream gives the same cost for every order"
                 if v["same"] else "Offline replay differs from the live cost for some orders")
+    lo, hi = (f"{x:+.2f}".replace("-", "−") for x in (lo, hi))
     headline += (f". With the market's own move taken out, paper minus predicted cost is between "
-                 f"{lo:+.2f} and {hi:+.2f} bp across the groups: the spread and best quotes barely "
+                 f"{lo} and {hi} bp across the groups: the spread and best quotes barely "
                  "moved the cost; the rest is the market's move.")
     syms = sorted({r["symbol"] for r in v["rows"]})
     symopts = "".join(f'<option value="{s}">{s}</option>' for s in syms)

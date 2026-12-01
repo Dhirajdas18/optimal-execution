@@ -842,7 +842,9 @@ def live_sessions(root: Path | None = None) -> list[Path]:
 
 def live_report(out: Path) -> dict:
     """Every saved live paper session: live cost against the offline replay of its recorded stream,
-    realised cost against each order's prediction, and the spread of cost by plan."""
+    paper cost against each order's prediction, and the spread of cost by plan. Paper cost uses the
+    same frozen book and own-push model as the prediction, so paper − predicted measures only the
+    market's move and changes in the spread and best quotes, not real fills."""
     from oe import live
 
     paths = live_sessions()
@@ -881,13 +883,31 @@ def live_report(out: Path) -> dict:
         miss_ex=("miss_ex_move", "mean")).reset_index()
     for r in g.to_dict("records"):
         pr[f"{r['symbol']} {r['size']:.1%} {r['plan']}"] = (
-            f"{r['n']} parents: realised {r['realised']:.2f} bp (spread {r['sd']:.2f}), predicted "
-            f"{r['predicted']:.2f}, realised − predicted {r['miss']:+.2f} ± {r['miss_se']:.2f} "
-            f"(without the market's move {r['miss_ex']:+.2f})")
+            f"{r['n']} parents: paper cost {r['realised']:.2f} bp (spread of cost {r['sd']:.2f}), "
+            f"predicted {r['predicted']:.2f}, paper − predicted {r['miss']:+.2f} ± "
+            f"{r['miss_se']:.2f} (without the market's move {r['miss_ex']:+.2f})")
     DOCS.mkdir(parents=True, exist_ok=True)
     (DOCS / "live.json").write_text(json.dumps(_nulls({"same": same, "rows": g.to_dict("records"),
                                                        "sessions": len(paths)})))
+    _live_chart(out, g)
     return pr
+
+
+def _live_chart(out: Path, g: pd.DataFrame) -> None:
+    fig, ax = plt.subplots(figsize=(8, 4.4))
+    x = np.arange(len(g))
+    ax.bar(x, g["miss"], 0.6, color=plots.SERIES[0], yerr=g["miss_se"],
+           error_kw={"ecolor": plots.TEXT_2, "lw": 1}, label="paper − predicted (± 1 SE)")
+    ax.plot(x, g["miss_ex"], "o", color=plots.SERIES[1], ms=8,
+            label="the same without the market's move")
+    ax.axhline(0, color=plots.TEXT, lw=0.8)
+    ax.set_xticks(x, [f"{s[:3]}\n{z:.1%}\n{'TWAP' if p == 'twap' else 'κT 8'}"
+                      for s, z, p in zip(g["symbol"], g["size"], g["plan"], strict=True)])
+    ax.set_ylabel("paper − predicted cost (bp)")
+    ax.legend(fontsize=9, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=2)
+    ax.set_title("Live paper orders against their prediction, 18 orders per bar", loc="left")
+    fig.tight_layout()
+    plots.save(fig, out, "live")
 
 
 CAPITALS = (1e6, 1e7, 1e8, 1e9)  # ₹10 lakh, 1 crore, 10 crore, 100 crore

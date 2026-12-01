@@ -19,7 +19,7 @@ explore the impact measurements and run the execution schedules with your own se
 - [x] Almgren–Chriss from scratch: the cost–risk frontier
 - [x] Obizhaeva–Wang: a book that refills, and what it changes
 - [x] Every schedule on real ticks, and a once-only check on unseen days
-- [ ] A live paper executor on the exchange stream
+- [x] A live paper executor on the exchange stream
 - [x] When and how much the reference model should trade
 - [x] An order plan for a daily stock order: when to send it and what it should cost
 
@@ -176,6 +176,33 @@ prices, spreads and top-of-book sizes are real; book depth and our own push are 
   both ways gives an identical per-second table and day facts. Two details differ from the
   pre-registration's wording without changing the result: start times are drawn as a seeded fraction of
   the same range, and one random generator serves both symbols.
+
+### 6. Live, the paper executor matches its offline replay exactly, misses its prediction only by the market's move, and front-loading halves the spread of cost again
+
+<a href="docs/img/live.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/live.png"><img src="docs/img/live.gif" alt="Paper minus predicted cost for live paper orders, by symbol, size and schedule, with standard errors; with the market's move taken out every group sits at zero"></picture></a>
+
+Six 30-minute sessions on Binance's live public stream, two at each of 10:30, 16:00 and 20:30 IST on
+30 November and 1 December 2026, fixed in a [plan](runs/live-plan.md) before the first one ran. Each
+session worked 24 paper parent orders of 10 minutes (BTCUSDT and ETHUSDT, 0.1% and 1% of the frozen
+2023 median day, TWAP and Almgren–Chriss κT = 8, started at minutes 0, 10 and 20; the side flips by
+session). Nothing is sent: each second's child is priced as in the backtest, at that second's live
+quotes, down the frozen 2023 book and with the frozen own-push model, and the market's move is the live
+mid. The prediction is made at each parent's start from the arrival book, without any market move. Every
+stream message was recorded so the same orders can be replayed offline.
+
+- **Live equals replay:** all 144 parents cost exactly what the offline replay of the recorded stream
+  gives (largest gap 0.0 bp). All six sessions ended on time with 0 reconnects; 5 to 108 trades per
+  session arrived after their second was processed; they change no cost, because TWAP and κT 8 are
+  priced from quotes alone and the replay, which includes them, agrees.
+- **Paper minus predicted is the market's move:** with it taken out, the gap is −0.02 to +0.00 bp in
+  every group of 18 orders. With it left in, it is −0.52 ± 1.84 to −4.51 ± 4.45 bp, none more than about
+  one standard error from zero, and almost the same for 0.1% and 1% (−0.52 and −0.53 for BTCUSDT κT 8): the move in bp does not depend on size.
+- **Front-loading halves the spread of cost:** the standard deviation of paper cost is 7.80 bp for κT 8
+  against 15.91 for TWAP on BTCUSDT, and 8.59 against 18.88 on ETHUSDT, the same pattern as the
+  second check in finding 5.
+- **What it does not test:** paper cost uses the same frozen book and own push as the prediction, so it
+  measures only the market's move and changes in the spread and best quotes. Whether real fills cost
+  what the model says needs real orders, which this repo never sends.
 
 ### 7. A daily NSE stock model's fast configs should fill at the next open, and only its slow momentum replica beats a Nifty fund, up to ₹10 crore
 
