@@ -881,11 +881,14 @@ def live_report(out: Path) -> dict:
         miss_se=("miss", lambda x: x.std(ddof=1) / np.sqrt(len(x)) if len(x) > 1
                  else np.nan),
         miss_ex=("miss_ex_move", "mean")).reset_index()
+    def m(x: float, f: str = "+.2f") -> str:
+        return f"{x:{f}}".replace("-", "−")
+
     for r in g.to_dict("records"):
         pr[f"{r['symbol']} {r['size']:.1%} {r['plan']}"] = (
-            f"{r['n']} parents: paper cost {r['realised']:.2f} bp (spread of cost {r['sd']:.2f}), "
-            f"predicted {r['predicted']:.2f}, paper − predicted {r['miss']:+.2f} ± "
-            f"{r['miss_se']:.2f} (without the market's move {r['miss_ex']:+.2f})")
+            f"{r['n']} parents: paper cost {m(r['realised'], '.2f')} bp (spread of cost "
+            f"{r['sd']:.2f}), predicted {r['predicted']:.2f}, paper − predicted {m(r['miss'])} ± "
+            f"{r['miss_se']:.2f} (without the market's move {m(r['miss_ex'])})")
     DOCS.mkdir(parents=True, exist_ok=True)
     (DOCS / "live.json").write_text(json.dumps(_nulls({"same": same, "rows": g.to_dict("records"),
                                                        "sessions": len(paths)})))
@@ -904,7 +907,9 @@ def _live_chart(out: Path, g: pd.DataFrame) -> None:
     ax.set_xticks(x, [f"{s[:3]}\n{z:.1%}\n{'TWAP' if p == 'twap' else 'κT 8'}"
                       for s, z, p in zip(g["symbol"], g["size"], g["plan"], strict=True)])
     ax.set_ylabel("paper − predicted cost (bp)")
-    ax.legend(fontsize=9, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=2)
+    h, lab = ax.get_legend_handles_labels()
+    ax.legend(h[::-1], lab[::-1], fontsize=9, frameon=False, loc="upper center",
+              bbox_to_anchor=(0.5, -0.24), ncol=2)
     ax.set_title("Live paper orders against their prediction, 18 orders per bar", loc="left")
     fig.tight_layout()
     plots.save(fig, out, "live")

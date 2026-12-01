@@ -182,10 +182,10 @@ prices, spreads and top-of-book sizes are real; book depth and our own push are 
 <a href="docs/img/live.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/live.png"><img src="docs/img/live.gif" alt="Paper minus predicted cost for live paper orders, by symbol, size and schedule, with standard errors; with the market's move taken out every group sits at zero"></picture></a>
 
 Six 30-minute sessions on Binance's live public stream, two at each of 10:30, 16:00 and 20:30 IST on
-30 November and 1 December 2026, fixed in a [plan](runs/live-plan.md) before the first one ran. Each
+30 November and 1 December 2026 (one started 13 minutes late, one 2 minutes, within the plan's one-hour rule), fixed in a [plan](runs/live-plan.md) before the first one ran. Each
 session worked 24 paper parent orders of 10 minutes (BTCUSDT and ETHUSDT, 0.1% and 1% of the frozen
-2023 median day, TWAP and Almgren–Chriss κT = 8, started at minutes 0, 10 and 20; the side flips by
-session). Nothing is sent: each second's child is priced as in the backtest, at that second's live
+2023 median day, TWAP and Almgren–Chriss κT = 8, started at minutes 0, 10 and 20; buys and sells
+alternate by start minute and flip between sessions). Nothing is sent: each second's child is priced as in the backtest, at that second's live
 quotes, down the frozen 2023 book and with the frozen own-push model, and the market's move is the live
 mid. The prediction is made at each parent's start from the arrival book, without any market move. Every
 stream message was recorded so the same orders can be replayed offline.
@@ -196,7 +196,8 @@ stream message was recorded so the same orders can be replayed offline.
   priced from quotes alone and the replay, which includes them, agrees.
 - **Paper minus predicted is the market's move:** with it taken out, the gap is −0.02 to +0.00 bp in
   every group of 18 orders. With it left in, it is −0.52 ± 1.84 to −4.51 ± 4.45 bp, none more than about
-  one standard error from zero, and almost the same for 0.1% and 1% (−0.52 and −0.53 for BTCUSDT κT 8): the move in bp does not depend on size.
+  one standard error from zero, and almost the same for 0.1% and 1% by design: both sizes share the same
+  windows and sides, so the eight groups are four sets of market moves.
 - **Front-loading halves the spread of cost:** the standard deviation of paper cost is 7.80 bp for κT 8
   against 15.91 for TWAP on BTCUSDT, and 8.59 against 18.88 on ETHUSDT, the same pattern as the
   second check in finding 5.
