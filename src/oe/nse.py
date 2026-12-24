@@ -16,7 +16,7 @@ FILLS = ("open", "vwap", "close")
 RF = 0.065  # Indian risk-free rate used for Sharpe, as in the reference model
 # delivery charges (a discount broker's published schedule): per side, as a share of traded value
 STT, STAMP_BUY, EXCHANGE, SEBI, GST, DP_PER_SELL = 0.001, 0.00015, 0.0000322, 0.000001, 0.18, 15.93
-FLAT_SLIP, Y = 0.0005, 1.77  # the reference model's floor and square-root constant (mm/06)
+FLAT_SLIP, Y = 0.0005, 1.77  # the reference model's floor and square-root constant
 
 
 def _dir() -> Path:
@@ -118,7 +118,7 @@ def push(value: float, sigma_d: float, adv: float, model: str = "max") -> float:
 
 def order_cost(value: float, sigma_d: float, adv: float, side: str, model: str = "max") -> dict:
     """The order plan for one daily order: trade it at the next open in one block (the open was the
-    cheapest time to fill, oe/07), and its predicted cost as a share of value: price push plus
+    cheapest time to fill, finding 7), and its predicted cost as a share of value: price push plus
     delivery charges. Flags when its own size sets the cost (push above the 5 bp floor) and when it
     is over 1% of ADV: a flag, not a measured threshold (the schedules here were tested at 1% of a
     day's value, split within the day, on crypto; nothing on NSE)."""

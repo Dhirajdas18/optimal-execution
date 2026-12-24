@@ -5,7 +5,7 @@ Cost of each child, in bp of the arrival mid, signed so that + is a cost:
     impact = our earlier children's push on the mid   (own impact: prices never reacted to us)
     book   = half-spread + walking a linear book beyond the touch
 Own impact of a child of value x at time s on the mid at t > s: λ·(x/ADV)·G(t − s) with
-G(τ) = g∞ + (1 − g∞)·e^(−(τ−1)/T) (oe/01's decay, normalised to 1 at 1 s).
+G(τ) = g∞ + (1 − g∞)·e^(−(τ−1)/T) (finding 1's decay, normalised to 1 at 1 s).
 """
 
 import numpy as np
@@ -17,7 +17,7 @@ BUCKET_S = 1800
 def fill_cost(x: float, half_spread_bp: float, top_value: float, density: float) -> float:
     """Average cost (bp) of a market order of value x: the touch for up to `top_value`, then a
     linear book with `density` value per bp. The book is taken as refilled every second (no memory
-    of our earlier pieces beyond the own-impact term; oe/04 relaxes this). shortcut: density comes
+    of our earlier pieces beyond the own-impact term; ow.py relaxes this). shortcut: density comes
     from cumulative depth from the mid, which includes the touch, so walking is slightly cheap."""
     if x <= 0:
         return 0.0
