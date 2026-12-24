@@ -366,7 +366,7 @@ KAPPA_T = (0.0, 0.5, 1.0, 2.0, 4.0, 8.0)
 def ac_params(p: dict) -> dict:
     """Almgren–Chriss inputs in bp and USDT from the simulator's parameters (stated mapping):
     permanent γ = λ·g∞/ADV; temporary η = λ·(1 − g∞)/(ADV·(1 − e^(−1/T))), the steady push of a
-    constant rate under oe/01's fade; ε the mean half-spread; σ per second; τ = 1 s."""
+    constant rate under finding 1's fade; ε the mean half-spread; σ per second; τ = 1 s."""
     fade = 1 - np.exp(-1 / p["T"]) if p["T"] > 0 else 1.0
     return {"gamma": p["lam"] * p["g_inf"] / p["adv"],
             "eta": p["lam"] * (1 - p["g_inf"]) / (p["adv"] * fade),
@@ -456,7 +456,7 @@ def _ac_chart(out: Path, g: pd.DataFrame) -> None:
 
 def ow_params(p: dict) -> dict:
     """Obizhaeva–Wang inputs in bp and USDT from the simulator's own-impact model (stated mapping):
-    total push per unit 1/q = λ/ADV, permanent λ_ow = g∞/q, resilience ρ = 1/T (oe/01's fade)."""
+    total push per unit 1/q = λ/ADV, permanent λ_ow = g∞/q, resilience ρ = 1/T (finding 1)."""
     q = p["adv"] / p["lam"]
     return {"q": q, "lam": p["g_inf"] / q, "rho": 1 / p["T"]}
 
